@@ -8,6 +8,8 @@ on:
 jobs:
   ci:
     uses: armcknight/workflows/.github/workflows/swift-package-ci.yml@4
+    secrets:
+      SITE_DISPATCH_TOKEN: ${{ secrets.SITE_DISPATCH_TOKEN }}
 
   docs:
     runs-on: ubuntu-latest
