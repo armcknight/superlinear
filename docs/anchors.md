@@ -31,6 +31,7 @@ Rules:
 | [`lifecycle.md#claude-usage-limit`](lifecycle.md#claude-usage-limit) | The Claude usage limit, and `superlinear resume`. |
 | [`lifecycle.md#spending-limit`](lifecycle.md#spending-limit) | The GitHub Actions spending limit. |
 | [`lifecycle.md#auto-merge`](lifecycle.md#auto-merge) | Automatic merges with `mergePullRequest`. |
+| [`lifecycle.md#merge-queue`](lifecycle.md#merge-queue) | The merge queue: one pull request at a time, brought up to date first. |
 | [`lifecycle.md#merge`](lifecycle.md#merge) | The merge and completion. |
 | [`lifecycle.md#started-issue-sweep`](lifecycle.md#started-issue-sweep) | Started issues the daemon does not follow. |
 | [`lifecycle.md#after-merge`](lifecycle.md#after-merge) | What follows a merge. |

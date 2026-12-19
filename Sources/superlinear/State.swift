@@ -32,6 +32,9 @@ struct AgentRun: Codable, Sendable, Equatable {
     /// The pull request whose conflicts with its base branch the run
     /// resolves, for a run started by such a conflict.
     var conflict: ConflictRequest?
+    /// The pull request whose CI failed after the merge queue brought it up
+    /// to date with its base branch, for a run started to fix it.
+    var ciFailure: CIFailureRequest?
     /// Set when the run's session stopped at the Claude usage limit, until it
     /// launches again. Such a run waits out the pause, then goes first.
     var usageLimited: Bool?
@@ -78,6 +81,19 @@ struct ConflictRequest: Codable, Sendable, Equatable {
     var baseBranch: String
     /// The branch and base heads the conflict was found on.
     var attempt: ConflictAttempt
+    /// The issue's review baseline from before the run, which the watch
+    /// after it keeps: the run answers no reviews.
+    var reviewsHandledThrough: Date?
+}
+
+/// A pull request whose CI failed after the merge queue merged its base
+/// branch into it, for an agent to fix, so that it can merge.
+struct CIFailureRequest: Codable, Sendable, Equatable {
+    var number: PullRequest.Number
+    var url: String
+    var baseBranch: String
+    /// The commit the daemon pushed, whose checks failed.
+    var head: String
     /// The issue's review baseline from before the run, which the watch
     /// after it keeps: the run answers no reviews.
     var reviewsHandledThrough: Date?
@@ -154,6 +170,9 @@ struct WorkspaceState: Codable, Sendable {
     /// Absent until the first poll after the upgrade, which looks back to
     /// the first comment ledger.
     var ownerCommentsCheckedAt: Date?
+    /// The pull request the merge queue works on, with `mergePullRequest`
+    /// at `auto`.
+    var autoMergeTurn: AutoMerge.Turn?
 
     init() {
         processedIssueIds = []
@@ -197,6 +216,7 @@ struct WorkspaceState: Codable, Sendable {
         endedAgents = try container.decodeIfPresent([LinearIssue.ID: EndedAgent].self, forKey: .endedAgents) ?? [:]
         commentAnswers = try container.decodeIfPresent([CommentAnswerRecord].self, forKey: .commentAnswers) ?? []
         ownerCommentsCheckedAt = try container.decodeIfPresent(Date.self, forKey: .ownerCommentsCheckedAt)
+        autoMergeTurn = try container.decodeIfPresent(AutoMerge.Turn.self, forKey: .autoMergeTurn)
     }
 
     /// Issues an agent may not start on yet.

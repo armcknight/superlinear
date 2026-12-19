@@ -191,16 +191,25 @@ When the limit is used up, or a payment fails, GitHub starts no jobs in private 
 
 With [`mergePullRequest`](configuration.md#merge-pull-request) at `auto` in the workspace's `autonomy`, the daemon merges the pull requests its agents open, with no review. Turn it on only for a repository where you do not plan to review the agents' work. With `createIssue` at `auto` as well, the issues the agents and the planning job find are created ready to start, so the project goes on with no one: see [New issues at `auto`](configuration.md#auto-created-issues).
 
-Each poll, after the [reviews](#reviews) and [conflicts](#conflicts) of an issue awaiting its merge are checked and no agent is queued for them, the daemon merges its open pull request when all of these are true:
+A pull request is ready to merge when, after the [reviews](#reviews) and [conflicts](#conflicts) of its issue are checked, no agent is queued for it, and all of these are true:
 
 - It is not a draft.
 - It targets the default branch. A [stacked](#stacks) pull request waits for the one below it to merge and for the daemon to retarget it and merge the new base in; then its CI runs again. A stack thus merges bottom-up.
-- GitHub reports that it merges cleanly. A pull request GitHub has not checked yet waits for a later poll, and one that conflicts gets a [conflict agent](#conflicts) first.
-- Its checks have all passed. A pull request with checks running, failing, or none reported waits.
+- GitHub reports that it merges cleanly. One that conflicts gets a [conflict agent](#conflicts) first.
+- Its checks have all passed.
 
-It runs `gh pr merge <number> --squash --admin --match-head-commit <sha>`, so GitHub refuses the merge if the branch moved after the checks passed. The branch is not deleted, and the pull request keeps its commits, reviews and conversation, and shows as merged.
+<a id="merge-queue"></a>The pull requests merge one at a time, as in a merge queue, so the default branch only gets code that CI tested with everything merged before it. One pull request at a time has the turn, kept in the state file:
 
-Agents open pull requests as you, and GitHub never counts an author's own approval, so a rule that requires a review could never pass. `--admin` bypasses it, as an admin may in the GitHub interface: you can keep the rule for your own pull requests. This works only where admins may bypass the rule: in a ruleset, the Admin role is on its bypass list; in classic branch protection, "Do not allow bypassing the above settings" is off. Where they may not, GitHub refuses the merge and the daemon logs the refusal once. `--admin` passes the rule's other requirements too, such as required checks, so the daemon checks CI and conflicts itself, as above. The next poll finds the merge and goes on as for any other: see [The merge and completion](#merge). `superlinear status` lists each automatic merge under "Done autonomously".
+1. When no pull request has the turn, the ready one with the lowest number takes it.
+2. If its branch does not hold the default branch's head, the daemon merges `origin/<default branch>` into it in its worktree, with a merge commit, never a rebase, and pushes. CI runs again on the result.
+3. While its checks run, or GitHub has not yet worked out whether it merges cleanly, nothing else merges or is brought up to date.
+4. Once it is ready again and up to date, the daemon merges it, and the turn passes on at the next poll.
+
+When it conflicts with the default branch, a conflict agent takes it and the turn passes on. When CI fails on the commit the daemon pushed to bring it up to date, an agent is queued to fix it, in its worktree, under a new Claude session, with a prompt to read the failed checks, fix the branch so that its work keeps working with the default branch's changes, push without rebasing or force-pushing, and see CI through; the turn passes on. When an agent starts on it for a review or a comment, or it becomes a draft, is retargeted or is closed, the turn passes on too. Either way it joins the line again once ready. One agent tries per update: CI that fails on a commit the daemon did not push, as after that agent, waits in `superlinear status` with CI failing. A pull request whose worktree is gone, or not at the pull request's head, is skipped, with a message in the daemon log. Each merge waits for one CI run after the one before it, so many ready pull requests take many CI runs to land: 60, with CI of 10 minutes, take about 10 hours.
+
+It merges with `gh pr merge <number> --squash --admin --match-head-commit <sha>`, so GitHub refuses the merge if the branch moved after the checks passed. A refused merge keeps the turn and is tried again each poll, logged once. The branch is not deleted, and the pull request keeps its commits, reviews and conversation, and shows as merged.
+
+Agents open pull requests as you, and GitHub never counts an author's own approval, so a rule that requires a review could never pass. `--admin` bypasses it, as an admin may in the GitHub interface: you can keep the rule for your own pull requests. This works only where admins may bypass the rule: in a ruleset, the Admin role is on its bypass list; in classic branch protection, "Do not allow bypassing the above settings" is off. Where they may not, GitHub refuses the merge and the daemon logs the refusal once. `--admin` passes the rule's other requirements too, such as required checks, so the daemon checks CI and conflicts itself, as above. The next poll finds the merge and goes on as for any other: see [The merge and completion](#merge). `superlinear status` lists each automatic merge, and each pull request brought up to date, under "Done autonomously".
 
 <a id="merge"></a>
 ## The merge and completion

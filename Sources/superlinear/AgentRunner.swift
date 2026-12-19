@@ -210,6 +210,43 @@ func conflictPrompt(for conflict: ConflictRequest) -> String {
     """
 }
 
+/// The prompt for a run that fixes CI on a pull request that failed after
+/// the merge queue merged its base branch into it.
+func ciFailurePrompt(for failure: CIFailureRequest) -> String {
+    let base = failure.baseBranch
+    return """
+    You are working autonomously on a Linear issue whose pull request fails CI. Do not ask for \
+    confirmation at any step — proceed through the entire workflow without pausing.
+
+    An earlier agent already implemented the issue on this branch and opened pull request \
+    #\(failure.number): \(failure.url)
+
+    To merge it, superlinear merged `origin/\(base)` into the branch and pushed commit \
+    \(failure.head). CI fails on that commit: the changes on `\(base)` and the branch's changes \
+    do not work together. Your task:
+    1. Read the Linear issue for this branch with `direnv exec . linctl issue get`, the branch's \
+    commits against `\(base)`, and the commits on `\(base)` that the merge brought in.
+    2. Read the failed checks with `gh pr checks \(failure.number)` and `gh run view --log-failed`, \
+    and find why each failed.
+    3. Fix the branch so that the issue's work keeps working with the changes on `\(base)`. Where \
+    the two cannot both be kept, keep the behavior of `\(base)` and adapt the branch's changes to \
+    it. Do not change `\(base)`'s own behavior to make the checks pass, and do not disable or skip \
+    checks or tests.
+    4. Build and run the tests. Commit, and push the branch. Do not rebase and do not force-push: \
+    the pull request's history must stay as it is.
+    5. Update the pull request description with `gh pr edit` if the fix makes it out of date.
+    6. Monitor CI until all checks pass, fixing breakages as they come.
+
+    If CI jobs did not start because of GitHub's spending limit or a billing problem, that is not a \
+    failure to fix: do not change code for it, stop monitoring CI, and say so in the pull request description.
+
+    Do not post comments on GitHub. If the checks pass on the branch's head already, stop. If you \
+    encounter ambiguity, make a reasonable decision and document it in the pull request description.
+
+    \(followUpInstructions)
+    """
+}
+
 private let resumePrompt = """
 You were interrupted partway through the task above. Work out where you stopped — check the \
 worktree's git status and log, the Linear issue's state, and whether a pull request exists and \
@@ -366,6 +403,7 @@ struct AgentRunner: Sendable {
     static func prompt(for run: AgentRun) -> String {
         if let review = run.review { return reviewPrompt(for: review, comments: run.comments) }
         if let conflict = run.conflict { return conflictPrompt(for: conflict) }
+        if let ciFailure = run.ciFailure { return ciFailurePrompt(for: ciFailure) }
         if run.answersComments, let comments = run.comments { return commentPrompt(for: comments) }
         let prompt = run.stack.map(stackedPrompt) ?? autonomousPrompt
         guard let comments = run.comments, !comments.thread.isEmpty else { return prompt }

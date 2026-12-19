@@ -41,6 +41,9 @@ enum TaskCategory: Int, CaseIterable, Comparable, Sendable {
     /// An agent is merging the base branch into its pull request's branch to
     /// resolve their conflicts, or is queued to.
     case resolvingConflicts
+    /// An agent is fixing CI that failed after the merge queue brought its
+    /// pull request up to date, or is queued to.
+    case fixingCI
     /// Its agent stopped without finishing, as at a reboot. The daemon resumes
     /// it when it next starts.
     case interrupted
@@ -69,6 +72,7 @@ enum TaskCategory: Int, CaseIterable, Comparable, Sendable {
         case .running: "Running"
         case .addressingReview: "Addressing review"
         case .resolvingConflicts: "Resolving conflicts"
+        case .fixingCI: "Fixing CI"
         case .interrupted: "Interrupted"
         case .queued: "Queued"
         case .blocked: "Blocked"
@@ -87,6 +91,7 @@ enum TaskCategory: Int, CaseIterable, Comparable, Sendable {
         case .running: "running"
         case .addressingReview: "addressing-review"
         case .resolvingConflicts: "resolving-conflicts"
+        case .fixingCI: "fixing-ci"
         case .interrupted: "interrupted"
         case .queued: "queued"
         case .blocked: "blocked"
@@ -109,6 +114,7 @@ enum TaskCategory: Int, CaseIterable, Comparable, Sendable {
             // Interrupted, it resumes like any other run.
             if run.review != nil && (running || run.isQueued) { return .addressingReview }
             if run.conflict != nil && (running || run.isQueued) { return .resolvingConflicts }
+            if run.ciFailure != nil && (running || run.isQueued) { return .fixingCI }
             if run.isQueued { return .queued }
             return running ? .running : .interrupted
         }
@@ -293,8 +299,8 @@ struct WorkspaceReport: Sendable {
         case .running:
             guard let run else { return nil }
             return "pid \(run.pid ?? 0), log \(runner.agentLog(for: run))"
-        case .addressingReview, .resolvingConflicts:
-            guard let run, let url = run.review?.url ?? run.conflict?.url else { return nil }
+        case .addressingReview, .resolvingConflicts, .fixingCI:
+            guard let run, let url = run.review?.url ?? run.conflict?.url ?? run.ciFailure?.url else { return nil }
             if run.isQueued {
                 let attempt = run.resumes > 0 ? ", to resume, attempt \(run.resumes + 1)" : ""
                 return "queued\(attempt), \(url)"
@@ -400,6 +406,7 @@ struct WorkspaceReport: Sendable {
             switch entry.category {
             case .addressingReview: agentAt[entry.identifier] = "agent addressing review"
             case .resolvingConflicts: agentAt[entry.identifier] = "agent resolving conflicts"
+            case .fixingCI: agentAt[entry.identifier] = "agent fixing CI"
             default: break
             }
         }

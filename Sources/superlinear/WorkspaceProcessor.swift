@@ -499,6 +499,10 @@ struct WorkspaceProcessor: Sendable {
     private func checkPullRequests(client: LinearClient, listing: PullRequestListing, comments: CommentTriage.Plan?) async {
         let checker = PullRequestChecker()
         let repoPath = listing.repoPath
+        // With automatic merges, the open pull requests no agent is busy
+        // with, for the merge queue after the loop. A listing that fails
+        // returns before it, as the queue needs every candidate.
+        var mergeCandidates: [AutoMerge.Candidate] = []
         for pending in await daemon.pendingMerges(workspace: workspace.name) {
             let pullRequests: [PullRequest]
             do {
@@ -534,7 +538,9 @@ struct WorkspaceProcessor: Sendable {
                     of: pending, pullRequests: pullRequests, linear: comments?.reviews[pending.issueId], repoPath: repoPath) == .none
                 else { continue }
                 await checkConflicts(of: pending, pullRequests: pullRequests, listing: listing)
-                if workspace.autoMerge { await autoMerge(pending, pullRequests: pullRequests, repoPath: repoPath) }
+                if workspace.autoMerge, let pullRequest = pullRequests.first(where: { $0.state == .open }) {
+                    mergeCandidates.append(AutoMerge.Candidate(pending: pending, pullRequest: pullRequest))
+                }
                 continue
             case .merged(let pr):
                 log("\(pending.identifier) merged in \(pr.url)")
@@ -573,6 +579,7 @@ struct WorkspaceProcessor: Sendable {
             }
             await daemon.stopAwaitingMerge(issueId: pending.issueId, workspace: workspace.name)
         }
+        if workspace.autoMerge { await advanceMergeQueue(mergeCandidates, listing: listing) }
     }
 
     private enum StackOutcome {
@@ -814,24 +821,124 @@ struct WorkspaceProcessor: Sendable {
             of: pending, pullRequest: pullRequest, baseBranch: base, attempt: attempt, workspace: workspace)
     }
 
-    /// Merges the open pull request, in a workspace with `mergePullRequest` at `auto`,
-    /// once CI passes on it and it merges cleanly into the default branch.
-    /// The next poll finds the merge and completes the issue.
-    private func autoMerge(_ pending: PendingMerge, pullRequests: [PullRequest], repoPath: String) async {
-        guard let pullRequest = pullRequests.first(where: { $0.state == .open }) else { return }
-        let defaultBranch = Git.defaultBranch(in: repoPath) ?? "main"
-        guard case .merge(let head) = AutoMerge.decision(for: pullRequest, defaultBranch: defaultBranch) else { return }
-        do {
-            try await PullRequestChecker().merge(number: pullRequest.number, head: head, repoPath: repoPath)
-        } catch {
-            if await pausedForRateLimit(error, repoPath: repoPath) { return }
-            await logOnce("Could not merge \(pending.identifier)'s \(pullRequest.url): \(error)")
-            return
+    /// Moves the merge queue on by one step: waits while the pull request
+    /// whose turn it is waits for CI, or else brings the next ready one up to
+    /// date with the default branch, or merges it when it is. One pull
+    /// request at a time, so each merges only after CI passed on it with
+    /// everything merged before it. The next poll finds a merge and
+    /// completes the issue.
+    private func advanceMergeQueue(_ candidates: [AutoMerge.Candidate], listing: PullRequestListing) async {
+        let defaultBranch = Git.defaultBranch(in: listing.repoPath) ?? "main"
+        let turn = await daemon.autoMergeTurn(workspace: workspace.name)
+        let plan = AutoMerge.plan(turn: turn, candidates: candidates, defaultBranch: defaultBranch)
+        if let failing = plan.fixCI, let head = failing.pullRequest.headRefOid {
+            log("CI fails on \(failing.pending.identifier)'s \(failing.pullRequest.url) after \(defaultBranch) was merged into it; "
+                + "queuing an agent to fix it, and the next pull request takes the turn")
+            await daemon.enqueueCIFix(
+                of: failing.pending, pullRequest: failing.pullRequest, baseBranch: defaultBranch, head: head, workspace: workspace)
         }
-        log("Merged \(pending.identifier)'s \(pullRequest.url) at \(head.prefix(7))")
-        await daemon.recordActivity(
-            ActivityEvent(time: Date(), kind: .autoMerged, identifier: pending.identifier, detail: pullRequest.url),
-            workspace: workspace.name)
+        switch plan.step {
+        case .wait:
+            return
+        case .idle:
+            await daemon.recordAutoMergeTurn(nil, workspace: workspace.name)
+        case .advance(let ready):
+            for candidate in ready {
+                let next = AutoMerge.Turn(issueId: candidate.pending.issueId, number: candidate.pullRequest.number)
+                switch await takeTurn(candidate, defaultBranch: defaultBranch, listing: listing) {
+                case .skipped:
+                    continue
+                case .updated(let head):
+                    var updated = next
+                    updated.updatedHead = head
+                    await daemon.recordAutoMergeTurn(updated, workspace: workspace.name)
+                case .waiting:
+                    // A refused merge keeps what the turn knew of the update.
+                    var kept = next
+                    if turn?.issueId == next.issueId, turn?.number == next.number { kept.updatedHead = turn?.updatedHead }
+                    await daemon.recordAutoMergeTurn(kept, workspace: workspace.name)
+                case .done:
+                    await daemon.recordAutoMergeTurn(nil, workspace: workspace.name)
+                }
+                return
+            }
+            await daemon.recordAutoMergeTurn(nil, workspace: workspace.name)
+        }
+    }
+
+    private enum TurnOutcome {
+        /// The daemon could not go ahead with this one; the next may.
+        case skipped
+        /// It keeps the turn: brought up to date, pushed to `head`, and
+        /// waiting for CI.
+        case updated(head: String)
+        /// It keeps the turn: its merge was refused, and is tried again next
+        /// poll.
+        case waiting
+        /// It merged, or went to a conflict agent: the turn passes on.
+        case done
+    }
+
+    /// Merges the pull request when its branch holds the default branch;
+    /// otherwise merges the default branch into it, with a merge commit,
+    /// and pushes, for CI to run on the two together. A conflict goes to a
+    /// conflict agent.
+    private func takeTurn(_ candidate: AutoMerge.Candidate, defaultBranch: String, listing: PullRequestListing) async -> TurnOutcome {
+        let pending = candidate.pending
+        let pullRequest = candidate.pullRequest
+        let repoPath = listing.repoPath
+        guard case .merge(let head) = AutoMerge.decision(for: pullRequest, defaultBranch: defaultBranch) else { return .skipped }
+        guard let worktree = FollowUpFile.worktree(branch: pending.branchName, repoPath: repoPath) else {
+            await logOnce("Cannot merge \(pending.identifier)'s \(pullRequest.url): its worktree is gone")
+            return .skipped
+        }
+        // The up-to-date check and the merge must be of the commit CI passed on.
+        guard Git.run(["rev-parse", "HEAD"], in: worktree) == head else {
+            await logOnce("Cannot merge \(pending.identifier)'s \(pullRequest.url): its worktree is not at the pull request's head \(head.prefix(7))")
+            return .skipped
+        }
+        let outcome: Stacking.MergeOutcome
+        do {
+            outcome = try Stacking.mergeBase(GitBranch.Name(rawValue: defaultBranch), into: pending.branchName, worktree: worktree)
+        } catch {
+            await logOnce("Could not bring \(pending.identifier)'s \(pullRequest.url) up to date with \(defaultBranch): \(error)")
+            return .skipped
+        }
+        switch outcome {
+        case .upToDate:
+            do {
+                try await PullRequestChecker().merge(number: pullRequest.number, head: head, repoPath: repoPath)
+            } catch {
+                if await pausedForRateLimit(error, repoPath: repoPath) { return .waiting }
+                await logOnce("Could not merge \(pending.identifier)'s \(pullRequest.url): \(error)")
+                return .waiting
+            }
+            log("Merged \(pending.identifier)'s \(pullRequest.url) at \(head.prefix(7))")
+            await daemon.recordActivity(
+                ActivityEvent(time: Date(), kind: .autoMerged, identifier: pending.identifier, detail: pullRequest.url),
+                workspace: workspace.name)
+            return .done
+        case .merged(let newHead, _):
+            log("Merged \(defaultBranch) into \(pending.identifier)'s \(pullRequest.url) and pushed \(newHead.short); "
+                + "it merges once CI passes")
+            await listing.forgetRemoteHead(of: pending.branchName)
+            await daemon.recordActivity(
+                ActivityEvent(time: Date(), kind: .updatedForMerge, identifier: pending.identifier, detail: pullRequest.url),
+                workspace: workspace.name)
+            return .updated(head: newHead.rawValue)
+        case .conflicted:
+            guard let baseHead = await listing.remoteHead(of: defaultBranch) else { return .skipped }
+            let attempt = ConflictAttempt(head: head, base: baseHead)
+            guard attempt != pending.conflictAttempt else {
+                await logOnce("\(pending.identifier)'s \(pullRequest.url) still conflicts with \(defaultBranch) after an agent tried; "
+                    + "waiting for either branch to move")
+                return .skipped
+            }
+            log("\(defaultBranch) conflicts with \(pending.identifier)'s \(pullRequest.url); queuing an agent to resolve it before the merge")
+            await daemon.enqueueConflictResolution(
+                of: pending, pullRequest: pullRequest, baseBranch: defaultBranch, attempt: attempt, workspace: workspace)
+            return .done
+        }
     }
 
     private enum ReviewCheck {

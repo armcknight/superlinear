@@ -32,13 +32,14 @@ struct PendingMerge: Codable, Sendable, Equatable {
     /// The watch that follows a run once its agent ends. Reviews from after
     /// the agent started are left to the next one; it may have read some of
     /// them, but a review it missed would otherwise go unanswered. A run that
-    /// resolved conflicts read no reviews, so the baseline from before it
-    /// stays.
+    /// resolved conflicts or fixed CI read no reviews, so the baseline from
+    /// before it stays.
     init(_ run: AgentRun) {
         let started = run.launchedAt ?? run.processStartedAt
         self.init(
             issueId: run.issueId, identifier: run.identifier, branchName: run.branchName,
-            reviewsHandledThrough: run.conflict.map { $0.reviewsHandledThrough ?? started } ?? started,
+            reviewsHandledThrough: run.conflict.map { $0.reviewsHandledThrough ?? started }
+                ?? run.ciFailure.map { $0.reviewsHandledThrough ?? started } ?? started,
             conflictAttempt: run.conflict?.attempt,
             stack: run.stack
         )

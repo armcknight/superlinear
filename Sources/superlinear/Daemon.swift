@@ -309,6 +309,31 @@ actor Daemon {
         fillSlots()
     }
 
+    /// Queues an agent to fix CI on the pull request of an issue awaiting its
+    /// merge, which failed after the merge queue merged its base branch in.
+    /// Like a conflict run, it works in the issue's existing worktree, under a
+    /// new Claude session, and the issue awaits its merge again once it ends.
+    func enqueueCIFix(of pending: PendingMerge, pullRequest: PullRequest, baseBranch: String, head: String, workspace: WorkspaceConfig) {
+        // The watch may have ended since the poll read it.
+        guard let current = state.workspaces[workspace.name]?.pendingMerges[pending.issueId] else { return }
+        let run = AgentRun(
+            issueId: pending.issueId,
+            identifier: pending.identifier,
+            branchName: pending.branchName,
+            sessionId: UUID().uuidString.lowercased(),
+            queuedAt: Date(),
+            ciFailure: CIFailureRequest(
+                number: pullRequest.number, url: pullRequest.url, baseBranch: baseBranch, head: head,
+                reviewsHandledThrough: current.reviewsHandledThrough
+            ),
+            stack: current.stack
+        )
+        state.startReview(run, workspace: workspace.name)
+        log("Queued \(pending.identifier) to fix CI on \(pullRequest.url) after \(baseBranch) was merged into it", workspace: workspace.name)
+        save()
+        fillSlots()
+    }
+
     /// Picks up the runs a previous daemon left in the state file.
     private func recoverRuns() {
         recovering = true
@@ -411,7 +436,7 @@ actor Daemon {
             // A stacked branch starts from the lower pull request's head on
             // the remote, which `work start` then adopts. Only a new issue's
             // run creates it; a review or conflict run finds it there.
-            if var stack = run.stack, run.review == nil, run.conflict == nil,
+            if var stack = run.stack, run.review == nil, run.conflict == nil, run.ciFailure == nil,
                let head = try Stacking.createBranch(run.branchName, from: stack.branch, repoPath: repoPath) {
                 stack.baseHead = head
                 run.stack = stack
@@ -422,7 +447,8 @@ actor Daemon {
             processes[run.issueId] = process
             state.recordRun(launched, workspace: workspace.name)
             log(mode == .resume ? "Resuming \(run.identifier)" : "Starting \(run.identifier)", workspace: workspace.name)
-            if run.review == nil, run.conflict == nil, !run.answersComments, mode == .start, run.resumes == 0, firstLaunch {
+            if run.review == nil, run.conflict == nil, run.ciFailure == nil, !run.answersComments, mode == .start,
+               run.resumes == 0, firstLaunch {
                 state.recordActivity(
                     ActivityEvent(time: Date(), kind: .agentStarted, identifier: run.identifier), workspace: workspace.name)
                 if workspace.selection == .ready { markStarted(run, workspace: workspace) }
@@ -435,6 +461,9 @@ actor Daemon {
             }
             if let conflict = run.conflict {
                 log("  Resolving the conflicts of \(conflict.url) with \(conflict.baseBranch)", workspace: workspace.name)
+            }
+            if let ciFailure = run.ciFailure {
+                log("  Fixing CI on \(ciFailure.url) after \(ciFailure.baseBranch) was merged into it", workspace: workspace.name)
             }
             if let stack = run.stack {
                 log("  Stacked on \(stack.identifier)'s pull request \(stack.url), from \(stack.branch)", workspace: workspace.name)
@@ -534,7 +563,7 @@ actor Daemon {
     private func collectFollowUps(of run: AgentRun, workspace name: String) {
         guard let workspace = workspace(named: name) else { return }
         let repoPath = NSString(string: workspace.repoPath).expandingTildeInPath
-        let pullRequest = run.review?.url ?? run.conflict?.url
+        let pullRequest = run.review?.url ?? run.conflict?.url ?? run.ciFailure?.url
             ?? state.linkedPullRequests(issueId: run.issueId, workspace: name).sorted().last
         Task.detached {
             guard let worktree = FollowUpFile.worktree(branch: run.branchName, repoPath: repoPath) else { return }
@@ -949,6 +978,16 @@ actor Daemon {
 
     func recordLinkedPullRequest(_ url: String, issueId: String, workspace: String) {
         state.recordLinkedPullRequest(url, issueId: issueId, workspace: workspace)
+        save()
+    }
+
+    func autoMergeTurn(workspace: String) -> AutoMerge.Turn? {
+        state.workspaces[workspace]?.autoMergeTurn
+    }
+
+    func recordAutoMergeTurn(_ turn: AutoMerge.Turn?, workspace: String) {
+        guard state.workspaces[workspace]?.autoMergeTurn != turn else { return }
+        state.workspaces[workspace, default: WorkspaceState()].autoMergeTurn = turn
         save()
     }
 
