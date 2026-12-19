@@ -24,6 +24,15 @@ struct ActivityEvent: Codable, Sendable, Equatable {
         /// The pull request below a stacked one was closed without a merge,
         /// so the daemon made the stacked one a draft.
         case stackBaseClosed
+        /// The daemon merged an agent's pull request, in a workspace with
+        /// `mergePullRequest` at `auto`.
+        case autoMerged
+        /// The daemon merged the default branch into an agent's pull request,
+        /// to merge it once CI passes on that.
+        case updatedForMerge
+        /// An agent fixed CI that failed after the merge queue brought a pull
+        /// request up to date, and ended with success.
+        case ciFixed
     }
 
     var time: Date
@@ -47,6 +56,9 @@ struct ActivityEvent: Codable, Sendable, Equatable {
         case .issueCompleted: "\(identifier) completed in Linear after its merge"
         case .restacked: "merged the branch below \(identifier)'s pull request into it"
         case .stackBaseClosed: "\(identifier)'s pull request became a draft: the one below it was closed without a merge"
+        case .autoMerged: "merged \(identifier)'s pull request"
+        case .updatedForMerge: "brought \(identifier)'s pull request up to date to merge it"
+        case .ciFixed: "CI fixed on \(identifier)"
         }
         return detail.map { "\(text): \($0)" } ?? text
     }
@@ -60,6 +72,9 @@ struct ActivityEvent: Codable, Sendable, Equatable {
             }
             if let conflict = run.conflict {
                 return ActivityEvent(time: time, kind: .conflictsResolved, identifier: run.identifier, detail: conflict.url)
+            }
+            if let ciFailure = run.ciFailure {
+                return ActivityEvent(time: time, kind: .ciFixed, identifier: run.identifier, detail: ciFailure.url)
             }
             return ActivityEvent(time: time, kind: .agentFinished, identifier: run.identifier)
         case let status?:

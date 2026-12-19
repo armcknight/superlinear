@@ -454,9 +454,37 @@ struct ProposalAnswerTests {
         #expect(try await answer(canceled, linear: linear) == .reject(reason: "canceled in Linear"))
     }
 
+    @Test("A closure, edit or promotion on an issue closed since is rejected, even after a 👍, and never applied")
+    func closedTarget() async throws {
+        for (state, reason) in [
+            (LinearStateType.completed, "I1 was completed in Linear"), (.canceled, "I1 was canceled in Linear"),
+            (.duplicate, "I1 was marked a duplicate in Linear"),
+        ] {
+            for payload in [ProposalPayload.closeIssue, .promoteIssue, .editIssue(oldText: "", newText: "More")] {
+                let linear = FakeLinear(issues: [issue("i1")])
+                let posted = try await poster(linear).post(proposal(payload), now: now).proposal
+                await linear.react("👍", by: "owner", on: posted.post!.commentId!)
+                await linear.move("i1", to: state)
+                #expect(try await answer(posted, linear: linear) == .reject(reason: reason))
+                // An auto proposal, or one approved before the poll saw the
+                // state, is refused when applied.
+                let applied = await engine(linear).apply(posted, now: now)
+                #expect(applied.status == .rejected)
+                #expect(applied.rejectionReason == reason)
+                #expect(await linear.issues["i1"]?.stateType == state)
+            }
+        }
+        // A relation on a closed issue still fits.
+        let linear = FakeLinear(issues: [issue("i1")])
+        let related = try await poster(linear).post(proposal(.addRelation(relatedIssueId: "i2", type: "related")), now: now).proposal
+        await linear.react("👍", by: "owner", on: related.post!.commentId!)
+        await linear.move("i1", to: .completed)
+        #expect(try await answer(related, linear: linear) == .approve)
+    }
+
     @Test("A 👍 from the API key's user applies a comment proposal; 👎 rejects it; anyone else's is ignored")
     func reactions() async throws {
-        let linear = FakeLinear(issues: [issue("i1", description: "Mine")])
+        let linear = FakeLinear(issues: [issue("i1", description: "Mine"), issue("i2", state: .backlog)])
         let posted = try await poster(linear).post(proposal(.closeIssue), now: now).proposal
         let commentId = posted.post!.commentId!
         #expect(try await answer(posted, linear: linear) == .none)
@@ -477,7 +505,8 @@ struct ProposalAnswerTests {
         #expect(!body.contains("React with"))
         #expect(await linear.issues["i1"]?.labels == [])
 
-        let other = try await poster(linear).post(proposal(.promoteIssue, id: "p2"), now: now).proposal
+        // On an open issue: one closed since would reject it for that.
+        let other = try await poster(linear).post(proposal(.promoteIssue, target: .issue("i2", name: "I2"), id: "p2"), now: now).proposal
         await linear.react("👎", by: "owner", on: other.post!.commentId!)
         await linear.react("👍", by: "owner", on: other.post!.commentId!)
         // A thumbs down wins over a thumbs up from the same person.
@@ -488,9 +517,9 @@ struct ProposalAnswerTests {
         _ = try await poster(linear).settle(rejected, othersPending: true, now: now)
         #expect(await linear.commentBodies[other.post!.commentId!]?.hasPrefix("**Rejected 2027-01-15T08:00:00Z.**") == true)
         // Another proposal still waits on the issue, so the label stays.
-        #expect(await linear.issues["i1"]?.labels == [proposedLabel])
+        #expect(await linear.issues["i2"]?.labels == [proposedLabel])
         // A comment the owner deleted counts as rejected.
-        await linear.delete("i1")
+        await linear.delete("i2")
         #expect(try await answer(other, linear: linear) == .reject(reason: "its issue is no longer in Linear"))
     }
 

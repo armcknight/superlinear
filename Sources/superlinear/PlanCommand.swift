@@ -81,7 +81,8 @@ enum PlanCommand {
         var (record, ingest) = job.finish(run, status: status, now: Date())
         for refusal in ingest.refused { say("  Refused \(refusal)") }
         let engine = ProposalEngine(
-            workspace: name, autonomy: workspace.autonomy, linear: linear, audit: AuditLog(), duplicates: ClaudeDuplicateJudge())
+            workspace: name, autonomy: workspace.autonomy, linear: linear, audit: AuditLog(), duplicates: ClaudeDuplicateJudge(),
+            autoCreatedIssueStates: workspace.autoCreatedIssueStates)
         var existing = state.proposals(workspace: name)
         var stored: [Proposal] = []
         for draft in ingest.drafts {

@@ -31,6 +31,8 @@ Rules:
 | [`lifecycle.md#limits`](lifecycle.md#limits) | Usage and spending limits: pausing and resuming. |
 | [`lifecycle.md#claude-usage-limit`](lifecycle.md#claude-usage-limit) | The Claude usage limit, and `superlinear resume`. |
 | [`lifecycle.md#spending-limit`](lifecycle.md#spending-limit) | The GitHub Actions spending limit. |
+| [`lifecycle.md#auto-merge`](lifecycle.md#auto-merge) | Automatic merges with `mergePullRequest`. |
+| [`lifecycle.md#merge-queue`](lifecycle.md#merge-queue) | The merge queue: one pull request at a time, brought up to date first. |
 | [`lifecycle.md#merge`](lifecycle.md#merge) | The merge and completion. |
 | [`lifecycle.md#started-issue-sweep`](lifecycle.md#started-issue-sweep) | Started issues the daemon does not follow. |
 | [`lifecycle.md#after-merge`](lifecycle.md#after-merge) | What follows a merge. |
@@ -103,6 +105,8 @@ Rules:
 | [`configuration.md#stacking`](configuration.md#stacking) | `stacking` |
 | [`configuration.md#max-stack-depth`](configuration.md#max-stack-depth) | `maxStackDepth` |
 | [`configuration.md#autonomy-levels`](configuration.md#autonomy-levels) | The `autonomy` map and its trust levels. |
+| [`configuration.md#merge-pull-request`](configuration.md#merge-pull-request) | `mergePullRequest`: who merges agents' pull requests. |
+| [`configuration.md#auto-created-issues`](configuration.md#auto-created-issues) | The state of a new issue created at `auto`. |
 | [`configuration.md#planning-keys`](configuration.md#planning-keys) | The `planning` keys. |
 | [`configuration.md#config-changes`](configuration.md#config-changes) | Changing the config. |
 | [`configuration.md#files`](configuration.md#files) | The files superlinear reads and writes. |

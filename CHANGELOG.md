@@ -9,6 +9,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Agents can work from the repository's GitHub issues too. With
+  `"githubIssues": true` on a workspace, each poll queues the open issues you
+  opened since the option went on, and any issue on which you comment
+  `/superlinear-do`. Their agents read the issue with `gh`, open a pull
+  request that closes it, and the daemon closes the issue on the merge if
+  GitHub has not. Review, conflict and CI fix agents on their pull requests also
+  read the issue from GitHub. GitHub issue polls pause with the rest of the
+  GitHub work during a rate limit. Their agents' follow-ups, and the TODOs
+  their merged pull requests add, are proposed in the workspace's proposal
+  team, as they have no Linear issue. `superlinear status` lists them as
+  `GH-<number>`.
+
+## [3.0.0] 2026-12-19
+
+### Added
+
+- `"mergePullRequest": "auto"` in `autonomy` makes the daemon squash-merge its agents' pull requests as an admin, one at a time, each brought up to date and merged once CI passes, with an agent to fix CI that the update broke.
+
+### Changed
+
+- A new issue created with `createIssue` at `auto` starts in a ready state, such as Todo, so an agent picks it up.
+
+### Fixed
+
+- An issue whose pull request merges while its agent still runs is marked done at the next poll, not when the agent ends.
+- An edit, closure or promotion proposed on an issue that is completed or canceled since is rejected, not applied, and its label comes off.
+
+## [2.0.1] 2026-12-18
+
+### Fixed
+
+- The planning job starts again after Linear changed the `completedAt` filter to `NullableDateComparator`.
+
+## [2.0.0] 2026-11-03
+
+### Added
+
 - The owner's comments on every issue of the watched teams are handled,
   not only those on proposals and on issues superlinear works on. A short
   read-only session decides whether a comment is a question, a request for
@@ -279,17 +316,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   running or queued, under their own "Addressing review" section, and their
   pull requests under "Awaiting review" as "agent addressing review" in place
   of GitHub's review state.
-- Agents can work from the repository's GitHub issues too. With
-  `"githubIssues": true` on a workspace, each poll queues the open issues you
-  opened since the option went on, and any issue on which you comment
-  `/superlinear-do`. Their agents read the issue with `gh`, open a pull
-  request that closes it, and the daemon closes the issue on the merge if
-  GitHub has not. Review and conflict agents on their pull requests also
-  read the issue from GitHub. GitHub issue polls pause with the rest of the
-  GitHub work during a rate limit. Their agents' follow-ups, and the TODOs
-  their merged pull requests add, are proposed in the workspace's proposal
-  team, as they have no Linear issue. `superlinear status` lists them as
-  `GH-<number>`.
 
 ### Removed
 
@@ -320,6 +346,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Merged branches and their worktrees that a merge could not remove, such
+  as worktrees with submodules, are removed later: the worktree sweep, at
+  startup and every 24 hours, runs `work finish` on each worktree under
+  `worktrees/` whose branch's pull request merged with no commit after the
+  merged head. Branches
+  with no pull request, a closed one, commits a merge left out, or a worktree
+  with changes not committed, are left for you, as `status` lists them.
 - A comment in a pull request's conversation that starts with an
   @-mention, such as the `@sentry review` an agent posts as you, no longer
   queues a review agent that has nothing to do.

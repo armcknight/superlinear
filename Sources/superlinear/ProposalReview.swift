@@ -163,6 +163,12 @@ enum ProposalAnswer: Equatable {
             let labeled = snapshot.labels.contains { $0.caseInsensitiveCompare(ProposalEngine.proposedLabel) == .orderedSame }
             return snapshot.stateType != .backlog || !labeled ? .approve : .none
         case .comment:
+            // Before the reactions: an approval made before the issue closed
+            // would apply a closure, edit or promotion that no longer fits.
+            if proposal.kind.needsOpenIssue, case .issue(let target, _) = proposal.target, target == snapshot.id,
+               let reason = ProposalKind.closedReason(snapshot.stateType, identifier: snapshot.identifier) {
+                return .reject(reason: reason)
+            }
             guard let comment = snapshot.comments.first(where: { $0.id == post.commentId }) else {
                 return .reject(reason: "its comment was removed in Linear")
             }

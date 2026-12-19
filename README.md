@@ -104,6 +104,7 @@ Read this before you run the daemon.
 - **Anyone who can file an issue controls the prompt.** Issue titles and bodies reach an agent that has a shell. Treat write access to a watched Linear team as equivalent to shell access.
 - **The API key is stored in plaintext**, in `~/.config/superlinear/config.json`. Restrict it: `chmod 600 ~/.config/superlinear/config.json`. The key is never logged and never leaves the machine except as an `Authorization` header to `api.linear.app`.
 - **The daemon opens pull requests on its own.** Require review before merge on any repository it touches.
+- **With `mergePullRequest` at `auto`, the daemon merges them too, with no review.** Whoever can file an issue in a watched team then decides what lands on the default branch. It merges as an admin, past a rule that requires a review where admins may bypass it. Turn it on only for repositories where that is acceptable: see [Automatic merges](docs/lifecycle.md#auto-merge).
 - **A merge removes the worktree.** Once an issue's pull request merges, `work finish` deletes its worktree and force-deletes its local branch. Do not keep work you want in a worktree the daemon created.
 
 ## License

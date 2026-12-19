@@ -183,6 +183,10 @@ struct ProposalEngine: Sendable {
     /// Decides whether a new issue is the same work as an open issue or a
     /// proposal.
     let duplicates: any DuplicateJudging
+    /// The state types a new issue applied at `auto` is created in, the
+    /// first its team has, so that an agent picks it up. Empty leaves it in
+    /// the team's default state.
+    var autoCreatedIssueStates: [LinearStateType] = []
 
     enum Screening: Equatable {
         /// Store this proposal, and apply it at once when `applyNow`.
@@ -337,6 +341,10 @@ struct ProposalEngine: Sendable {
                 proposal.status = .rejected
                 proposal.decidedAt = now
                 proposal.rejectionReason = "\(identifier) has the label \"\(Self.handsOffLabel)\""
+            case .closed(let reason):
+                proposal.status = .rejected
+                proposal.decidedAt = now
+                proposal.rejectionReason = reason
             case .changed(let note, let updatedAt):
                 proposal.trust = .review
                 proposal.reviewNote = note
@@ -348,9 +356,19 @@ struct ProposalEngine: Sendable {
         return proposal
     }
 
+    /// The team's first state of the first of `autoCreatedIssueStates` it
+    /// has, or nil for Linear's default.
+    private func autoCreatedIssueStateId(teamId: LinearTeam.ID) async throws -> LinearState.ID? {
+        guard !autoCreatedIssueStates.isEmpty else { return nil }
+        let states = try await linear.teamStates(id: teamId)
+        return autoCreatedIssueStates.lazy.compactMap { states.first($0)?.id }.first
+    }
+
     private enum Outcome {
         case applied(JSONValue)
         case handsOff(String)
+        /// The issue is completed, canceled or a duplicate, for this reason.
+        case closed(String)
         /// The target changed in Linear; `updatedAt` is its time now.
         case changed(String, updatedAt: Date)
     }
@@ -368,8 +386,9 @@ struct ProposalEngine: Sendable {
             let body = [description, proposal.source.line]
                 .filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
                 .joined(separator: "\n\n")
+            let stateId = try await autoCreatedIssueStateId(teamId: teamId)
             return .applied(try await linear.createIssue(
-                teamId: teamId, projectId: projectId, title: title, description: body, labelIds: [labelId], stateId: nil
+                teamId: teamId, projectId: projectId, title: title, description: body, labelIds: [labelId], stateId: stateId
             ).response)
 
         case .editIssue(let oldText, let newText):
@@ -432,6 +451,8 @@ struct ProposalEngine: Sendable {
     /// issue is hands off, or it changed after the proposal was made.
     private func refusal(of proposal: Proposal, on issue: EditableIssue) -> Outcome? {
         if issue.handsOff { return .handsOff(issue.identifier) }
+        // Done with already: closing it would cancel finished work.
+        if let reason = ProposalKind.closedReason(issue.stateType, identifier: issue.identifier) { return .closed(reason) }
         if let proposed = proposal.targetUpdatedAt,
            issue.updatedAt > proposed.addingTimeInterval(Self.updatedAtTolerance) {
             return .changed(changedNote(proposal.target, name: issue.identifier), updatedAt: issue.updatedAt)

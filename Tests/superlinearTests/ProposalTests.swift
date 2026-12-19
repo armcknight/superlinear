@@ -42,7 +42,7 @@ private actor FakeLinear: LinearWriting {
         teamId: LinearTeam.ID, projectId: LinearProject.ID?, title: String, description: String,
         labelIds: [LinearLabel.ID], stateId: LinearState.ID?
     ) async throws -> CreatedIssue {
-        let response = try written("create \(title) labels=\(labelIds.map(\.rawValue)) description=\(description)")
+        let response = try written("create \(title) state=\(stateId?.rawValue ?? "default") labels=\(labelIds.map(\.rawValue)) description=\(description)")
         return CreatedIssue(id: "new", identifier: "NEW-1", url: nil, response: response)
     }
 
@@ -104,9 +104,11 @@ private func newIssue(_ title: String, relatedTo related: LinearIssue.ID? = nil,
 
 private func engine(
     _ linear: FakeLinear, autonomy: Autonomy = Autonomy(), audit: AuditLog = AuditLog(directory: scratch()),
-    duplicates: StubDuplicates = StubDuplicates()
+    duplicates: StubDuplicates = StubDuplicates(), autoCreatedIssueStates: [LinearStateType] = []
 ) -> ProposalEngine {
-    ProposalEngine(workspace: "w", autonomy: autonomy, linear: linear, audit: audit, duplicates: duplicates)
+    ProposalEngine(
+        workspace: "w", autonomy: autonomy, linear: linear, audit: audit, duplicates: duplicates,
+        autoCreatedIssueStates: autoCreatedIssueStates)
 }
 
 private func scratch() -> URL {
@@ -538,6 +540,29 @@ struct ProposalApplyTests {
         let created = try #require(writes.last)
         #expect(created.contains("labels=[\"label-0\"]"))
         #expect(created.hasSuffix("Do it.\n\nSource: https://github.com/o/r/pull/7"))
+    }
+
+    @Test("A new issue goes to the first ready state its team has, so an agent starts on it; without one, to the default")
+    func createIssueReady() async throws {
+        let linear = FakeLinear()
+        _ = await engine(linear, autoCreatedIssueStates: [.started, .unstarted, .backlog])
+            .apply(Proposal(newIssue("Add retries"), trust: .auto))
+        _ = await engine(linear).apply(Proposal(newIssue("Add logging"), trust: .auto))
+        let creates = await linear.writes.filter { $0.hasPrefix("create ") && !$0.hasPrefix("create label") }
+        #expect(creates.count == 2)
+        #expect(creates[0].hasPrefix("create Add retries state=todo "))
+        #expect(creates[1].hasPrefix("create Add logging state=default "))
+    }
+
+    @Test("Config: an auto issue goes to the ready states in ready mode, and to Todo in new mode")
+    func autoCreatedIssueStates() throws {
+        func workspace(_ extra: String) throws -> WorkspaceConfig {
+            let json = #"{"workspaces": [{"name": "w", "apiKey": "k", "repoPath": "~/r"\#(extra)}]}"#
+            return try #require(try Config.decoded(from: Data(json.utf8)).workspaces.first)
+        }
+        #expect(try workspace("").autoCreatedIssueStates == [.unstarted])
+        #expect(try workspace(#", "selection": "ready", "readyStates": ["backlog", "unstarted"]"#).autoCreatedIssueStates
+            == [.backlog, .unstarted])
     }
 
     @Test("A promotion needs the issue still in the backlog")

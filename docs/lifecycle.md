@@ -34,7 +34,7 @@ A workspace with [`githubIssues`](configuration.md#github-issues) on also takes 
 - **Issues you open**, from the first poll with the option on. Issues you opened before then are left alone, so turning it on does not start an agent on every old issue.
 - **Issues anyone opened, yours included, on which you comment a line starting with `/superlinear-do`.** Comments from anyone else do nothing.
 
-Each issue is processed once, as Linear's are, and shares the same queue and agent limit. Its run is named `GH-<number>`, on the branch `github/gh-<number>`. Its agent reads the issue with `gh issue view`, implements, commits, and opens a pull request with `/armcknight-claude:pr --autonomous`, putting `Closes #<number>` in the description. Nothing is linked or updated in Linear. When the pull request merges, the daemon closes the issue as completed if GitHub has not already, then removes the worktree. If GitHub cannot be reached, the daemon logs it once and goes on with Linear. Your reviews and comments on its pull request bring an agent back, as for a Linear issue's (see [Reviews](#reviews)), and that agent reads the issue from GitHub too. Comments on the GitHub issue itself do not: only comments in Linear are followed, and a GitHub issue has none. Its agents' [follow-ups](planning.md#follow-ups), and the TODOs its merged pull request adds, are proposed as Linear issues in the workspace's proposal team, as they have no Linear issue to follow from. A GitHub issue has no Linear blockers, so it never starts on top of another pull request (see [Stacks](#stacks)).
+Each issue is processed once, as Linear's are, and shares the same queue and agent limit. Its run is named `GH-<number>`, on the branch `github/gh-<number>`. Its agent reads the issue with `gh issue view`, implements, commits, and opens a pull request with `/armcknight-claude:pr --autonomous`, putting `Closes #<number>` in the description. Nothing is linked or updated in Linear. When the pull request merges, the daemon closes the issue as completed if GitHub has not already, then removes the worktree. If GitHub cannot be reached, the daemon logs it once and goes on with Linear. Your reviews and comments on its pull request bring an agent back, as for a Linear issue's (see [Reviews](#reviews)), and that agent reads the issue from GitHub too, as do the agents that resolve its pull request's conflicts or fix its CI after a [merge queue](#merge-queue) update. Comments on the GitHub issue itself do not: only comments in Linear are followed, and a GitHub issue has none. Its agents' [follow-ups](planning.md#follow-ups), and the TODOs its merged pull request adds, are proposed as Linear issues in the workspace's proposal team, as they have no Linear issue to follow from. A GitHub issue has no Linear blockers, so it never starts on top of another pull request (see [Stacks](#stacks)).
 
 <a id="ready-gate"></a>
 ## The ready gate
@@ -78,7 +78,7 @@ When the agent exits, the issue waits in the state file for its pull request. Ea
 
 Each poll also attaches the pull requests opened from an issue's branch to the issue in Linear, from the first poll after the pull request is opened, so the link is there whether or not Linear's GitHub integration is set up for the repository.
 
-superlinear never merges. Require review before merge on every repository it works on: see [Security](../README.md#security).
+superlinear does not merge, unless the workspace's [`mergePullRequest`](configuration.md#merge-pull-request) is `auto`: see [Automatic merges](#auto-merge). Require review before merge on every other repository it works on: see [Security](../README.md#security).
 
 <a id="reviews"></a>
 ## Reviews
@@ -118,7 +118,7 @@ Each conflict gets one agent. The daemon records the heads of the branch and of 
 <a id="stacks"></a>
 ## Stacks
 
-When an issue's blocker has an open pull request that waits for your review, its dependents wait too, although the code they need exists. With the workspace key [`stacking`](configuration.md#stacking), on by default, dependent work starts on top of the blocker's branch, as a pull request that targets that branch. You review and merge bottom-up; superlinear never merges.
+When an issue's blocker has an open pull request that waits for your review, its dependents wait too, although the code they need exists. With the workspace key [`stacking`](configuration.md#stacking), on by default, dependent work starts on top of the blocker's branch, as a pull request that targets that branch. You review and merge bottom-up; superlinear does not merge, unless [`mergePullRequest`](configuration.md#merge-pull-request) is `auto`, which merges bottom-up too: see [Automatic merges](#auto-merge).
 
 <a id="stackable"></a>
 ### Which issues stack
@@ -196,10 +196,37 @@ When the limit is used up, or a payment fails, GitHub starts no jobs in private 
 
 `superlinear status` begins with one line for each active pause, such as `Claude usage limit: paused until 15:00 (next check 14:15), 3 sessions waiting` and `GitHub Actions spending limit: CI not started in 2 repositories since 10:12`. A macOS notification is posted when a pause starts, and one when it ends. Each workspace's Risks section lists the active pauses and the work they hold back. Both pauses are kept in the state file, so a restarted daemon keeps them.
 
+<a id="auto-merge"></a>
+## Automatic merges
+
+With [`mergePullRequest`](configuration.md#merge-pull-request) at `auto` in the workspace's `autonomy`, the daemon merges the pull requests its agents open, with no review. Turn it on only for a repository where you do not plan to review the agents' work. With `createIssue` at `auto` as well, the issues the agents and the planning job find are created ready to start, so the project goes on with no one: see [New issues at `auto`](configuration.md#auto-created-issues).
+
+A pull request is ready to merge when, after the [reviews](#reviews) and [conflicts](#conflicts) of its issue are checked, no agent is queued for it, and all of these are true:
+
+- It is not a draft.
+- It targets the default branch. A [stacked](#stacks) pull request waits for the one below it to merge and for the daemon to retarget it and merge the new base in; then its CI runs again. A stack thus merges bottom-up.
+- GitHub reports that it merges cleanly. One that conflicts gets a [conflict agent](#conflicts) first.
+- Its checks have all passed.
+
+<a id="merge-queue"></a>The pull requests merge one at a time, as in a merge queue, so the default branch only gets code that CI tested with everything merged before it. One pull request at a time has the turn, kept in the state file:
+
+1. When no pull request has the turn, the ready one with the lowest number takes it.
+2. If its branch does not hold the default branch's head, the daemon merges `origin/<default branch>` into it in its worktree, with a merge commit, never a rebase, and pushes. CI runs again on the result.
+3. While its checks run, or GitHub has not yet worked out whether it merges cleanly, nothing else merges or is brought up to date.
+4. Once it is ready again and up to date, the daemon merges it, and the turn passes on at the next poll.
+
+When it conflicts with the default branch, a conflict agent takes it and the turn passes on. When CI fails on the commit the daemon pushed to bring it up to date, an agent is queued to fix it, in its worktree, under a new Claude session, with a prompt to read the failed checks, fix the branch so that its work keeps working with the default branch's changes, push without rebasing or force-pushing, and see CI through; the turn passes on. When an agent starts on it for a review or a comment, or it becomes a draft, is retargeted or is closed, the turn passes on too. Either way it joins the line again once ready. One agent tries per update: CI that fails on a commit the daemon did not push, as after that agent, waits in `superlinear status` with CI failing. A pull request whose worktree is gone, or not at the pull request's head, is skipped, with a message in the daemon log. Each merge waits for one CI run after the one before it, so many ready pull requests take many CI runs to land: 60, with CI of 10 minutes, take about 10 hours.
+
+It merges with `gh pr merge <number> --squash --admin --match-head-commit <sha>`, so GitHub refuses the merge if the branch moved after the checks passed. A refused merge keeps the turn and is tried again each poll, logged once. The branch is not deleted, and the pull request keeps its commits, reviews and conversation, and shows as merged.
+
+Agents open pull requests as you, and GitHub never counts an author's own approval, so a rule that requires a review could never pass. `--admin` bypasses it, as an admin may in the GitHub interface: you can keep the rule for your own pull requests. This works only where admins may bypass the rule: in a ruleset, the Admin role is on its bypass list; in classic branch protection, "Do not allow bypassing the above settings" is off. Where they may not, GitHub refuses the merge and the daemon logs the refusal once. `--admin` passes the rule's other requirements too, such as required checks, so the daemon checks CI and conflicts itself, as above. The next poll finds the merge and goes on as for any other: see [The merge and completion](#merge). `superlinear status` lists each automatic merge, and each pull request brought up to date, under "Done autonomously".
+
 <a id="merge"></a>
 ## The merge and completion
 
-When the pull request merges, the issue moves to its team's first completed state in Linear, unless it is already completed, canceled or marked a duplicate, and `work finish <branch>` removes the worktree and the local branch. If Linear cannot be updated, the next poll tries again. With Linear's GitHub integration installed for the repository, Linear moves the issue to done when the pull request merges, by default; without it, the daemon does.
+When the pull request merges, the issue moves to its team's first completed state in Linear, unless it is already completed, canceled or marked a duplicate, and `work finish <branch>` removes the worktree and the local branch. If that fails, the daemon's [worktree sweep](operations.md#disk-space) tries again at its next run. If Linear cannot be updated, the next poll tries again. With Linear's GitHub integration installed for the repository, Linear moves the issue to done when the pull request merges, by default; without it, the daemon does.
+
+A pull request can merge while its agent still runs, as when you merge it while the agent watches CI. The next poll then completes the issue in Linear at once; the agent goes on until it ends, and the merge watch after it removes the worktree.
 
 A task is completed only when both its pull request is merged and its Linear issue is done.
 

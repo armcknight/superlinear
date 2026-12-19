@@ -97,7 +97,7 @@ enum StatusReview {
     static func waitingOnYou(
         _ pullRequests: [ReviewablePullRequest], state: WorkspaceState
     ) -> [WaitingPullRequest] {
-        let busy = Set(state.inFlight.values.compactMap { $0.review?.url ?? $0.conflict?.url })
+        let busy = Set(state.inFlight.values.compactMap { $0.review?.url ?? $0.conflict?.url ?? $0.ciFailure?.url })
         let ready = pullRequests.filter { !$0.isDraft && !busy.contains($0.url) }
         let blocked = blockedIssues(state.blocked)
         let byHead = Dictionary(ready.map { ($0.headRefName, $0) }, uniquingKeysWith: { a, _ in a })

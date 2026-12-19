@@ -40,16 +40,42 @@ enum TrustLevel: String, Codable, Sendable {
 }
 
 /// The trust level of each kind of proposal in a workspace: the config's
+extension ProposalKind {
+    /// Whether the kind changes an issue that it makes no sense to change
+    /// once the issue is closed: an edit, a closure or a promotion.
+    var needsOpenIssue: Bool { [.editIssue, .closeIssue, .promoteIssue].contains(self) }
+
+    /// Why a proposal of such a kind is moot on an issue in `stateType`, or
+    /// nil while the issue is open.
+    static func closedReason(_ stateType: LinearStateType, identifier: String) -> String? {
+        switch stateType {
+        case .completed: "\(identifier) was completed in Linear"
+        case .canceled: "\(identifier) was canceled in Linear"
+        case .duplicate: "\(identifier) was marked a duplicate in Linear"
+        default: nil
+        }
+    }
+}
+
 /// `autonomy` map over the defaults, where only `addRelation` is `auto`.
 struct Autonomy: Sendable, Equatable {
     static let defaults: [ProposalKind: TrustLevel] = Dictionary(
         uniqueKeysWithValues: ProposalKind.allCases.map { ($0, $0 == .addRelation ? .auto : .review) }
     )
 
-    var levels: [ProposalKind: TrustLevel] = Autonomy.defaults
+    /// The `autonomy` key for merging agents' pull requests, which is no
+    /// proposal: `auto` merges them once CI passes, `review` leaves them to
+    /// the owner.
+    static let mergePullRequestKey = "mergePullRequest"
 
-    init(overrides: [ProposalKind: TrustLevel] = [:]) {
+    var levels: [ProposalKind: TrustLevel] = Autonomy.defaults
+    /// Whether the daemon merges agents' pull requests: `auto`, or `review`
+    /// for the owner to merge them.
+    var mergePullRequest: TrustLevel = .review
+
+    init(overrides: [ProposalKind: TrustLevel] = [:], mergePullRequest: TrustLevel = .review) {
         levels.merge(overrides) { _, override in override }
+        self.mergePullRequest = mergePullRequest
     }
 
     func level(for kind: ProposalKind) -> TrustLevel {

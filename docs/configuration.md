@@ -73,7 +73,8 @@ A map from a kind of [proposal](planning.md#proposal-kinds) to its trust level. 
   "addRelation": "auto",
   "promoteIssue": "review",
   "changeSpec": "review",
-  "postProjectUpdate": "never"
+  "postProjectUpdate": "never",
+  "mergePullRequest": "review"
 }
 ```
 
@@ -82,6 +83,19 @@ A map from a kind of [proposal](planning.md#proposal-kinds) to its trust level. 
 | `"auto"` | Applied at once. It is still listed in `superlinear status` and the [audit log](planning.md#audit-log). |
 | `"review"` | [Put in Linear](planning.md#standup) for you to answer. The default for every kind but `addRelation`. |
 | `"never"` | Not proposed at all. |
+
+<a id="merge-pull-request"></a>`mergePullRequest` is not a proposal: it says who merges the pull requests agents open. `"review"`, the default, leaves them to you. `"auto"` makes the daemon squash-merge each one as an admin, with no review, one at a time, each brought up to date with the default branch and merged once CI passes on that: see [Automatic merges](lifecycle.md#auto-merge). `"never"` is an error for it.
+
+<a id="auto-created-issues"></a>With `createIssue` at `"auto"`, a new issue is created in a state an agent starts from, so the work goes on with no one to move it: the first of [`readyStates`](#ready-states) that its team has, in `ready` mode, or its first unstarted state, such as Todo, in `new` mode. A new issue that may be the [same work](planning.md#duplicate-check) as another still goes to Triage for you. For a workspace that develops on its own, set the kinds that make work to `"auto"`, and `mergePullRequest` too:
+
+```json
+"autonomy": {
+  "createIssue": "auto",
+  "addRelation": "auto",
+  "promoteIssue": "auto",
+  "mergePullRequest": "auto"
+}
+```
 
 An unknown kind or level is an error, so a misspelt kind cannot leave its default in force unseen. `"standup"`, the old name of `"review"`, is still read.
 

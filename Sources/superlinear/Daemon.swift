@@ -97,6 +97,9 @@ actor Daemon {
             group.addTask {
                 await self.runClaudePauseLoop()
             }
+            group.addTask {
+                await self.runWorktreeSweepLoop()
+            }
             try await group.waitForAll()
         }
     }
@@ -320,6 +323,32 @@ actor Daemon {
         fillSlots()
     }
 
+    /// Queues an agent to fix CI on the pull request of an issue awaiting its
+    /// merge, which failed after the merge queue merged its base branch in.
+    /// Like a conflict run, it works in the issue's existing worktree, under a
+    /// new Claude session, and the issue awaits its merge again once it ends.
+    func enqueueCIFix(of pending: PendingMerge, pullRequest: PullRequest, baseBranch: String, head: String, workspace: WorkspaceConfig) {
+        // The watch may have ended since the poll read it.
+        guard let current = state.workspaces[workspace.name]?.pendingMerges[pending.issueId] else { return }
+        let run = AgentRun(
+            issueId: pending.issueId,
+            identifier: pending.identifier,
+            branchName: pending.branchName,
+            sessionId: UUID().uuidString.lowercased(),
+            queuedAt: Date(),
+            ciFailure: CIFailureRequest(
+                number: pullRequest.number, url: pullRequest.url, baseBranch: baseBranch, head: head,
+                reviewsHandledThrough: current.reviewsHandledThrough
+            ),
+            gitHubIssue: pending.gitHubIssue,
+            stack: current.stack
+        )
+        state.startReview(run, workspace: workspace.name)
+        log("Queued \(pending.identifier) to fix CI on \(pullRequest.url) after \(baseBranch) was merged into it", workspace: workspace.name)
+        save()
+        fillSlots()
+    }
+
     /// Picks up the runs a previous daemon left in the state file.
     private func recoverRuns() {
         recovering = true
@@ -422,7 +451,7 @@ actor Daemon {
             // A stacked branch starts from the lower pull request's head on
             // the remote, which `work start` then adopts. Only a new issue's
             // run creates it; a review or conflict run finds it there.
-            if var stack = run.stack, run.review == nil, run.conflict == nil,
+            if var stack = run.stack, run.review == nil, run.conflict == nil, run.ciFailure == nil,
                let head = try Stacking.createBranch(run.branchName, from: stack.branch, repoPath: repoPath) {
                 stack.baseHead = head
                 run.stack = stack
@@ -433,7 +462,8 @@ actor Daemon {
             processes[run.issueId] = process
             state.recordRun(launched, workspace: workspace.name)
             log(mode == .resume ? "Resuming \(run.identifier)" : "Starting \(run.identifier)", workspace: workspace.name)
-            if run.review == nil, run.conflict == nil, !run.answersComments, mode == .start, run.resumes == 0, firstLaunch {
+            if run.review == nil, run.conflict == nil, run.ciFailure == nil, !run.answersComments, mode == .start,
+               run.resumes == 0, firstLaunch {
                 state.recordActivity(
                     ActivityEvent(time: Date(), kind: .agentStarted, identifier: run.identifier), workspace: workspace.name)
                 if workspace.selection == .ready, run.gitHubIssue == nil { markStarted(run, workspace: workspace) }
@@ -446,6 +476,9 @@ actor Daemon {
             }
             if let conflict = run.conflict {
                 log("  Resolving the conflicts of \(conflict.url) with \(conflict.baseBranch)", workspace: workspace.name)
+            }
+            if let ciFailure = run.ciFailure {
+                log("  Fixing CI on \(ciFailure.url) after \(ciFailure.baseBranch) was merged into it", workspace: workspace.name)
             }
             if let stack = run.stack {
                 log("  Stacked on \(stack.identifier)'s pull request \(stack.url), from \(stack.branch)", workspace: workspace.name)
@@ -545,7 +578,7 @@ actor Daemon {
     private func collectFollowUps(of run: AgentRun, workspace name: String) {
         guard let workspace = workspace(named: name) else { return }
         let repoPath = NSString(string: workspace.repoPath).expandingTildeInPath
-        let pullRequest = run.review?.url ?? run.conflict?.url
+        let pullRequest = run.review?.url ?? run.conflict?.url ?? run.ciFailure?.url
             ?? state.linkedPullRequests(issueId: run.issueId, workspace: name).sorted().last
         Task.detached {
             guard let worktree = FollowUpFile.worktree(branch: run.branchName, repoPath: repoPath) else { return }
@@ -627,19 +660,43 @@ actor Daemon {
         }
     }
 
-    /// The startup sweep: cleans every worktree whose agent is not running and
+    /// The worktree sweep, at startup and then every `worktreeSweepInterval`:
+    /// removes merged branches and their worktrees that nothing would be lost
+    /// with, then cleans every other worktree whose agent is not running and
     /// whose build output has sat idle, and DerivedData of removed worktrees.
     /// Runs in the background, so polling starts at once.
     private func sweepWorktrees() {
         for workspace in config.workspaces {
             let repoPath = NSString(string: workspace.repoPath).expandingTildeInPath
+            let workspaceState = state.workspaces[workspace.name]
             let running = Set(state.runs(workspace: workspace.name).filter { !$0.isQueued }.map(\.branchName))
+            // Queued and running agents, and merge watches, which remove their
+            // own worktree when the merge is seen.
+            let tracked = Set(state.runs(workspace: workspace.name).map(\.branchName))
+                .union((workspaceState?.pendingMerges.values).map { $0.map(\.branchName) } ?? [])
             Task.detached {
-                let (freed, errors) = await WorktreeCleaner().sweep(repoPath: repoPath, running: running)
+                let cleaner = WorktreeCleaner()
+                let (removed, removeErrors) = await cleaner.finishMerged(repoPath: repoPath, skip: tracked)
+                for line in removed { await self.log(line, workspace: workspace.name) }
+                for line in removeErrors where await self.firstReport("[\(workspace.name)] \(line)") {
+                    await self.log(line + " (logged once; tried again at each sweep)", workspace: workspace.name)
+                }
+                let (freed, errors) = await cleaner.sweep(repoPath: repoPath, running: running)
                 for line in freed + errors {
                     await self.log(line, workspace: workspace.name)
                 }
             }
+        }
+    }
+
+    /// How often the worktree sweep runs again after startup.
+    static let worktreeSweepInterval: TimeInterval = 24 * 60 * 60
+
+    private func runWorktreeSweepLoop() async {
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(Self.worktreeSweepInterval))
+            guard !Task.isCancelled else { return }
+            sweepWorktrees()
         }
     }
 
@@ -960,6 +1017,16 @@ actor Daemon {
         save()
     }
 
+    func autoMergeTurn(workspace: String) -> AutoMerge.Turn? {
+        state.workspaces[workspace]?.autoMergeTurn
+    }
+
+    func recordAutoMergeTurn(_ turn: AutoMerge.Turn?, workspace: String) {
+        guard state.workspaces[workspace]?.autoMergeTurn != turn else { return }
+        state.workspaces[workspace, default: WorkspaceState()].autoMergeTurn = turn
+        save()
+    }
+
     func stopAwaitingMerge(issueId: String, workspace: String) {
         state.stopAwaitingMerge(issueId: issueId, workspace: workspace)
         save()
@@ -1022,7 +1089,8 @@ actor Daemon {
     private func proposalEngine(_ workspace: WorkspaceConfig) -> ProposalEngine {
         ProposalEngine(
             workspace: workspace.name, autonomy: workspace.autonomy,
-            linear: LinearClient(apiKey: workspace.apiKey), audit: AuditLog(), duplicates: ClaudeDuplicateJudge()
+            linear: LinearClient(apiKey: workspace.apiKey), audit: AuditLog(), duplicates: ClaudeDuplicateJudge(),
+            autoCreatedIssueStates: workspace.autoCreatedIssueStates
         )
     }
 

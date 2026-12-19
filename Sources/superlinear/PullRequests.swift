@@ -35,13 +35,14 @@ struct PendingMerge: Codable, Sendable, Equatable {
     /// The watch that follows a run once its agent ends. Reviews from after
     /// the agent started are left to the next one; it may have read some of
     /// them, but a review it missed would otherwise go unanswered. A run that
-    /// resolved conflicts read no reviews, so the baseline from before it
-    /// stays.
+    /// resolved conflicts or fixed CI read no reviews, so the baseline from
+    /// before it stays.
     init(_ run: AgentRun) {
         let started = run.launchedAt ?? run.processStartedAt
         self.init(
             issueId: run.issueId, identifier: run.identifier, branchName: run.branchName,
-            reviewsHandledThrough: run.conflict.map { $0.reviewsHandledThrough ?? started } ?? started,
+            reviewsHandledThrough: run.conflict.map { $0.reviewsHandledThrough ?? started }
+                ?? run.ciFailure.map { $0.reviewsHandledThrough ?? started } ?? started,
             conflictAttempt: run.conflict?.attempt,
             stack: run.stack,
             gitHubIssue: run.gitHubIssue
@@ -247,6 +248,15 @@ struct PullRequestChecker: Sendable {
         "gh", "pr", "list", "--state", "open", "--limit", "1000", "--json", "number,url,state,headRefName,headRefOid,reviews,comments,mergeable,baseRefName",
     ]
 
+    /// The open listing with what decides an automatic merge too: each pull
+    /// request's checks and draft flag. Asked only in workspaces with
+    /// `mergePullRequest` at `auto`, as the checks add to the listing's cost.
+    static let listOpenWithChecksArguments: [String] = {
+        var arguments = listOpenArguments
+        arguments[arguments.count - 1] += ",isDraft,statusCheckRollup"
+        return arguments
+    }()
+
     static let viewerArguments = ["gh", "api", "user", "--jq", ".login"]
 
     /// The GitHub login `gh` is signed in as, whose reviews agents answer.
@@ -319,8 +329,15 @@ struct PullRequestChecker: Sendable {
     /// reviews and conversation comments, which cost GitHub more to list than the rest, head commits,
     /// base branches and whether they conflict with them. Not their commit lists: those cost so much that GitHub
     /// refuses a page of 100 pull requests as over the rate limit.
-    func openPullRequestsWithReviews(repoPath: String) async throws -> [PullRequest] {
-        try Self.decodePullRequests(try await run(Self.listOpenArguments, in: repoPath))
+    /// With `withChecks`, their checks and draft flags as well.
+    func openPullRequestsWithReviews(repoPath: String, withChecks: Bool = false) async throws -> [PullRequest] {
+        let arguments = withChecks ? Self.listOpenWithChecksArguments : Self.listOpenArguments
+        return try Self.decodePullRequests(try await run(arguments, in: repoPath))
+    }
+
+    /// Squash-merges the pull request if its branch is still at `head`.
+    func merge(number: PullRequest.Number, head: String, repoPath: String) async throws {
+        _ = try await run(AutoMerge.mergeArguments(number: number, head: head), in: repoPath)
     }
 
     /// Removes the worktree and local branch with `work finish`, appending its
@@ -375,6 +392,9 @@ struct PullRequestChecker: Sendable {
 actor PullRequestListing {
     let repoPath: String
     let checker: PullRequestChecker
+    /// Whether the open listing brings each pull request's checks and draft
+    /// flag, for automatic merges.
+    let withChecks: Bool
     // Failures are kept too, so a poll that hits the rate limit does not try
     // again for every branch.
     private var all: Result<[PullRequest], Error>?
@@ -382,9 +402,10 @@ actor PullRequestListing {
     /// The heads of base branches on the remote, fetched once each.
     private var remoteHeads: [String: String?] = [:]
 
-    init(repoPath: String, checker: PullRequestChecker = PullRequestChecker()) {
+    init(repoPath: String, checker: PullRequestChecker = PullRequestChecker(), withChecks: Bool = false) {
         self.repoPath = repoPath
         self.checker = checker
+        self.withChecks = withChecks
     }
 
     /// The pull requests opened from `branch`. Open ones come with their
@@ -392,7 +413,11 @@ actor PullRequestListing {
     func pullRequests(branch: String) async throws -> [PullRequest] {
         let mine = try await allPullRequests().filter { $0.headRefName == branch }
         guard mine.contains(where: { $0.state == .open }) else { return mine }
-        if open == nil { open = await Self.result { try await checker.openPullRequestsWithReviews(repoPath: repoPath) } }
+        if open == nil {
+            open = await Self.result { [withChecks] in
+                try await checker.openPullRequestsWithReviews(repoPath: repoPath, withChecks: withChecks)
+            }
+        }
         return Self.merge(mine, withOpen: try open!.get())
     }
 
