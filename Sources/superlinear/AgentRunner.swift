@@ -1,19 +1,27 @@
 import Darwin
 import Foundation
 
-/// What every agent does with work it finds outside its issue. The daemon
-/// reads the file when the agent exits and proposes each entry. Agents stay
-/// in their own repository: superlinear watches only the pull request from
-/// the issue's branch there, so work done in another repository would
-/// never be followed, merged or completed.
-let followUpInstructions = """
-Work only in this worktree, in this repository. Do not change, commit to, push to or open pull \
-requests in any other repository, not even one this project uses or copies files from, such as a \
-shared template or workflow: superlinear follows only this branch's pull request. If the fix for \
-this issue belongs in another repository, do not make it there: add a follow-up for it as below, \
-comment on the Linear issue with `direnv exec . linctl` to say where the fix belongs, and stop \
-without a pull request.
+/// Where an agent may work. Agents stay in their own repository:
+/// superlinear watches only the pull request from the issue's branch there,
+/// so work done in another repository would never be followed, merged or
+/// completed. `gitHubIssue` is the GitHub issue's number, when the run comes
+/// from GitHub: that agent has no Linear issue to comment on, and does not
+/// comment on the GitHub issue.
+func ownRepositoryInstructions(gitHubIssue: Int? = nil) -> String {
+    let stop = gitHubIssue == nil
+        ? "add a follow-up for it as below, comment on the Linear issue with `direnv exec . linctl` to say where the fix belongs, and stop without a pull request."
+        : "add a follow-up for it as below, and stop without a pull request."
+    return """
+    Work only in this worktree, in this repository. Do not change, commit to, push to or open pull \
+    requests in any other repository, not even one this project uses or copies files from, such as a \
+    shared template or workflow: superlinear follows only this branch's pull request. If the fix for \
+    this issue belongs in another repository, do not make it there: \(stop)
+    """
+}
 
+/// What every agent does with work it finds outside its issue. The daemon
+/// reads the file when the agent exits and proposes each entry.
+let followUpEntryInstructions = """
 When you find a bug or missing work outside this issue, do not fix it and do not create Linear \
 issues. Instead, add an entry to the JSON array in `\(FollowUpFile.directory)/\(FollowUpFile.name)` at \
 the root of the worktree, and create the file and its directory if they do not exist. Git ignores \
@@ -25,6 +33,16 @@ the file; do not commit it. Each entry is an object with these keys:
 - `relatedIssue`: optional; the identifier, such as `ABC-12`, of an issue it blocks or relates to.
 When you exit, superlinear proposes a Linear issue for each entry.
 """
+
+/// The rules on where to work and on follow-ups, for every agent on a Linear
+/// issue.
+let followUpInstructions = followUpRules(gitHubIssue: nil)
+
+/// The rules on where to work and on follow-ups, for an agent on
+/// `gitHubIssue` when it is set, or else on a Linear issue.
+func followUpRules(gitHubIssue: Int?) -> String {
+    ownRepositoryInstructions(gitHubIssue: gitHubIssue) + "\n\n" + followUpEntryInstructions
+}
 
 /// Another configured workspace, as agents' prompts name it, for follow-ups
 /// that belong to its project.
@@ -67,6 +85,30 @@ failure to fix: do not change code for it, stop monitoring CI, and say so in the
 
 \(followUpInstructions)
 """
+
+/// The prompt for an agent on GitHub issue `number`, which has no Linear
+/// issue to read or move.
+func gitHubIssuePrompt(number: Int) -> String {
+    """
+    You are working autonomously on GitHub issue #\(number) of this repository. There is no Linear \
+    issue for it. Do not ask for confirmation at any step — proceed through the entire workflow \
+    without pausing.
+
+    Your task:
+    1. Run `gh issue view \(number) --comments` to read the issue and its discussion, and create a work plan.
+    2. Implement all the changes needed to resolve the issue, following your plan.
+    3. When implementation is complete, run /armcknight-claude:commit to stage and commit your changes.
+    4. Run /armcknight-claude:pr --autonomous to open a pull request without opening a browser, monitor CI until it passes, and address any review comments. There is no Linear issue to read or update: describe the pull request from the GitHub issue, and put `Closes #\(number)` in its description.
+
+    Never comment on the issue. Work autonomously. Do not pause to ask questions. If you encounter \
+    ambiguity, make a reasonable decision and document it in the PR description.
+
+    If CI jobs did not start because of GitHub's spending limit or a billing problem, that is not a \
+    failure to fix: do not change code for it, stop monitoring CI, and say so in the pull request description.
+
+    \(followUpRules(gitHubIssue: number))
+    """
+}
 
 /// The prompt for a run stacked on its blocker's open pull request: the
 /// autonomous prompt, with what the stack changes.
@@ -158,16 +200,20 @@ func commentPrompt(for context: CommentContext) -> String {
 /// The prompt for a run that answers a review on the pull request an earlier
 /// agent opened, or the owner's comments on its Linear issue. It starts a
 /// new Claude session, so it says everything itself.
-func reviewPrompt(for review: ReviewRequest, comments: CommentContext? = nil) -> String {
+/// `gitHubIssue` is the GitHub issue's number, when the run comes from GitHub.
+func reviewPrompt(for review: ReviewRequest, comments: CommentContext? = nil, gitHubIssue: Int? = nil) -> String {
+    let source = gitHubIssue.map { "GitHub issue #\($0)" } ?? "a Linear issue"
+    let readIssue = gitHubIssue.map { "Read the GitHub issue with `gh issue view \($0) --comments`" }
+        ?? "Read the Linear issue for this branch with `direnv exec . linctl issue get`"
     var prompt = """
-    You are working autonomously on a Linear issue whose pull request has been reviewed. Do not \
+    You are working autonomously on \(source) whose pull request has been reviewed. Do not \
     ask for confirmation at any step — proceed through the entire workflow without pausing.
 
     An earlier agent already implemented the issue on this branch and opened pull request \
     #\(review.number): \(review.url)
 
     The maintainer has since reviewed it or commented on it. \(feedbackList(review.feedback ?? []))Your task:
-    1. Read the Linear issue for this branch with `direnv exec . linctl issue get`, and the branch's \
+    1. \(readIssue), and the branch's \
     commits against the base branch, to learn what was done.
     2. Read every review on the pull request and every comment in them, including the inline \
     comments on lines of code and the replies in their threads, and every comment in the pull \
@@ -187,7 +233,7 @@ func reviewPrompt(for review: ReviewRequest, comments: CommentContext? = nil) ->
     stop. If you encounter ambiguity, make a reasonable decision and document it in the pull \
     request description.
 
-    \(followUpInstructions)
+    \(followUpRules(gitHubIssue: gitHubIssue))
     """
     if let comments, !comments.new.isEmpty { prompt += "\n\n" + ownerCommentsSection(comments) }
     return prompt
@@ -208,10 +254,14 @@ private func feedbackList(_ feedback: [PullRequestFeedback]) -> String {
 
 /// The prompt for a run that merges the base branch into the branch of a pull
 /// request that conflicts with it, so the pull request can merge again.
-func conflictPrompt(for conflict: ConflictRequest) -> String {
+/// `gitHubIssue` is the GitHub issue's number, when the run comes from GitHub.
+func conflictPrompt(for conflict: ConflictRequest, gitHubIssue: Int? = nil) -> String {
     let base = conflict.baseBranch
+    let source = gitHubIssue.map { "GitHub issue #\($0)" } ?? "a Linear issue"
+    let readIssue = gitHubIssue.map { "Read the GitHub issue with `gh issue view \($0) --comments`" }
+        ?? "Read the Linear issue for this branch with `direnv exec . linctl issue get`"
     return """
-    You are working autonomously on a Linear issue whose pull request no longer merges cleanly. Do \
+    You are working autonomously on \(source) whose pull request no longer merges cleanly. Do \
     not ask for confirmation at any step — proceed through the entire workflow without pausing.
 
     An earlier agent already implemented the issue on this branch and opened pull request \
@@ -219,7 +269,7 @@ func conflictPrompt(for conflict: ConflictRequest) -> String {
 
     Its base branch, `\(base)`, has since moved on, and GitHub reports that the pull request \
     conflicts with it. Your task:
-    1. Read the Linear issue for this branch with `direnv exec . linctl issue get`, and the branch's \
+    1. \(readIssue), and the branch's \
     commits against the base branch, to learn what the branch does.
     2. Run `git fetch origin \(base)`, then `git merge origin/\(base)`. Do not rebase and do not \
     force-push: the pull request's history must stay as it is.
@@ -239,16 +289,20 @@ func conflictPrompt(for conflict: ConflictRequest) -> String {
     stop. If you encounter ambiguity, make a reasonable decision and document it in the pull \
     request description.
 
-    \(followUpInstructions)
+    \(followUpRules(gitHubIssue: gitHubIssue))
     """
 }
 
 /// The prompt for a run that fixes CI on a pull request that failed after
 /// the merge queue merged its base branch into it.
-func ciFailurePrompt(for failure: CIFailureRequest) -> String {
+/// `gitHubIssue` is the GitHub issue's number, when the run comes from GitHub.
+func ciFailurePrompt(for failure: CIFailureRequest, gitHubIssue: Int? = nil) -> String {
     let base = failure.baseBranch
+    let source = gitHubIssue.map { "GitHub issue #\($0)" } ?? "a Linear issue"
+    let readIssue = gitHubIssue.map { "Read the GitHub issue with `gh issue view \($0) --comments`" }
+        ?? "Read the Linear issue for this branch with `direnv exec . linctl issue get`"
     return """
-    You are working autonomously on a Linear issue whose pull request fails CI. Do not ask for \
+    You are working autonomously on \(source) whose pull request fails CI. Do not ask for \
     confirmation at any step — proceed through the entire workflow without pausing.
 
     An earlier agent already implemented the issue on this branch and opened pull request \
@@ -257,7 +311,7 @@ func ciFailurePrompt(for failure: CIFailureRequest) -> String {
     To merge it, superlinear merged `origin/\(base)` into the branch and pushed commit \
     \(failure.head). CI fails on that commit: the changes on `\(base)` and the branch's changes \
     do not work together. Your task:
-    1. Read the Linear issue for this branch with `direnv exec . linctl issue get`, the branch's \
+    1. \(readIssue), the branch's \
     commits against `\(base)`, and the commits on `\(base)` that the merge brought in.
     2. Read the failed checks with `gh pr checks \(failure.number)` and `gh run view --log-failed`, \
     and find why each failed.
@@ -276,13 +330,13 @@ func ciFailurePrompt(for failure: CIFailureRequest) -> String {
     Do not post comments on GitHub. If the checks pass on the branch's head already, stop. If you \
     encounter ambiguity, make a reasonable decision and document it in the pull request description.
 
-    \(followUpInstructions)
+    \(followUpRules(gitHubIssue: gitHubIssue))
     """
 }
 
 private let resumePrompt = """
 You were interrupted partway through the task above. Work out where you stopped — check the \
-worktree's git status and log, the Linear issue's state, and whether a pull request exists and \
+worktree's git status and log, the issue's state in Linear or GitHub, and whether a pull request exists and \
 how its CI is doing — then carry on with the remaining steps. Do not redo finished steps. If \
 everything is already done, stop.
 """
@@ -436,14 +490,17 @@ struct AgentRunner: Sendable {
     /// follow-ups name `otherWorkspaces`, for follow-ups that belong there.
     static func prompt(for run: AgentRun, otherWorkspaces: [FollowUpWorkspace] = []) -> String {
         let prompt = basePrompt(for: run)
-        guard !otherWorkspaces.isEmpty, prompt.contains(followUpInstructions) else { return prompt }
+        guard !otherWorkspaces.isEmpty, prompt.contains(followUpEntryInstructions) else { return prompt }
         return prompt + "\n\n" + otherWorkspacesSection(otherWorkspaces)
     }
 
     private static func basePrompt(for run: AgentRun) -> String {
-        if let review = run.review { return reviewPrompt(for: review, comments: run.comments) }
-        if let conflict = run.conflict { return conflictPrompt(for: conflict) }
-        if let ciFailure = run.ciFailure { return ciFailurePrompt(for: ciFailure) }
+        if let review = run.review {
+            return reviewPrompt(for: review, comments: run.comments, gitHubIssue: run.gitHubIssue)
+        }
+        if let conflict = run.conflict { return conflictPrompt(for: conflict, gitHubIssue: run.gitHubIssue) }
+        if let ciFailure = run.ciFailure { return ciFailurePrompt(for: ciFailure, gitHubIssue: run.gitHubIssue) }
+        if let number = run.gitHubIssue { return gitHubIssuePrompt(number: number) }
         if run.answersComments, let comments = run.comments { return commentPrompt(for: comments) }
         let prompt = run.stack.map(stackedPrompt) ?? autonomousPrompt
         guard let comments = run.comments, !comments.thread.isEmpty else { return prompt }

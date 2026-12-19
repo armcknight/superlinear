@@ -152,14 +152,26 @@ actor Daemon {
             stack: stack,
             comments: comments
         )
-        state.markProcessed(issue.id.rawValue, workspace: workspace.name)
+        let title = stack.map { "\(issue.title), stacked on \($0.identifier)'s pull request \($0.url)" } ?? issue.title
+        enqueue(run, title: title, workspace: workspace)
+    }
+
+    /// Queues an agent for a GitHub issue, as for a Linear one.
+    func enqueueAgent(for issue: GitHubIssue, workspace: WorkspaceConfig) {
+        enqueue(AgentRun(
+            issueId: issue.issueId,
+            identifier: issue.identifier,
+            branchName: issue.branchName,
+            sessionId: UUID().uuidString.lowercased(),
+            queuedAt: Date(),
+            gitHubIssue: issue.number
+        ), title: issue.title, workspace: workspace)
+    }
+
+    private func enqueue(_ run: AgentRun, title: String, workspace: WorkspaceConfig) {
+        state.markProcessed(run.issueId, workspace: workspace.name)
         state.recordRun(run, workspace: workspace.name)
-        if let stack {
-            log("Queued \(issue.identifier): \(issue.title), stacked on \(stack.identifier)'s pull request \(stack.url)",
-                workspace: workspace.name)
-        } else {
-            log("Queued \(issue.identifier): \(issue.title)", workspace: workspace.name)
-        }
+        log("Queued \(run.identifier): \(title)", workspace: workspace.name)
         save()
         fillSlots()
     }
@@ -231,6 +243,7 @@ actor Daemon {
             sessionId: UUID().uuidString.lowercased(),
             queuedAt: Date(),
             review: ReviewRequest(number: pullRequest.number, url: pullRequest.url, feedback: feedback),
+            gitHubIssue: pending.gitHubIssue,
             stack: pending.stack,
             comments: context
         )
@@ -298,6 +311,7 @@ actor Daemon {
                 number: pullRequest.number, url: pullRequest.url, baseBranch: baseBranch,
                 attempt: attempt, reviewsHandledThrough: current.reviewsHandledThrough
             ),
+            gitHubIssue: pending.gitHubIssue,
             stack: current.stack
         )
         state.startReview(run, workspace: workspace.name)
@@ -326,6 +340,7 @@ actor Daemon {
                 number: pullRequest.number, url: pullRequest.url, baseBranch: baseBranch, head: head,
                 reviewsHandledThrough: current.reviewsHandledThrough
             ),
+            gitHubIssue: pending.gitHubIssue,
             stack: current.stack
         )
         state.startReview(run, workspace: workspace.name)
@@ -455,7 +470,7 @@ actor Daemon {
                run.resumes == 0, firstLaunch {
                 state.recordActivity(
                     ActivityEvent(time: Date(), kind: .agentStarted, identifier: run.identifier), workspace: workspace.name)
-                if workspace.selection == .ready { markStarted(run, workspace: workspace) }
+                if workspace.selection == .ready, run.gitHubIssue == nil { markStarted(run, workspace: workspace) }
             }
             if let review = run.review {
                 log("  Addressing the review on \(review.url)", workspace: workspace.name)
@@ -597,9 +612,19 @@ actor Daemon {
     ) async -> [FollowUp] {
         log("\(run.identifier)'s agent reported \(entries.count) follow-up(s)", workspace: workspace.name)
         let linear = LinearClient(apiKey: workspace.apiKey)
-        let issue: EditableIssue
+        // A GitHub issue's agent has no Linear issue: its follow-ups go to the
+        // workspace's proposal team, and follow from no issue.
+        let teamId: LinearTeam.ID
+        let issueId: LinearIssue.ID?
+        let issueURL: String?
         do {
-            issue = try await linear.editableIssue(id: LinearIssue.ID(rawValue: run.issueId))
+            if run.gitHubIssue != nil {
+                teamId = try await linear.proposalTeamId(teamIds: workspace.teamIds)
+                (issueId, issueURL) = (nil, nil)
+            } else {
+                let issue = try await linear.editableIssue(id: LinearIssue.ID(rawValue: run.issueId))
+                (teamId, issueId, issueURL) = (issue.teamId, issue.id, issue.url)
+            }
         } catch {
             log("Could not look up \(run.identifier) to propose its follow-ups: \(error)", workspace: workspace.name)
             return entries
@@ -609,7 +634,8 @@ actor Daemon {
             if let name = entry.workspace, name != workspace.name {
                 if let target = self.workspace(named: name) {
                     do {
-                        try await proposeFollowUp(entry, in: target, of: run, issue: issue, source: source, from: workspace)
+                        try await proposeFollowUp(
+                            entry, in: target, of: run, agentIssueURL: issueURL, source: source, from: workspace)
                     } catch {
                         log("Could not propose \(run.identifier)'s follow-up \"\(entry.title)\" in the \(name) workspace: \(error)",
                             workspace: workspace.name)
@@ -622,13 +648,13 @@ actor Daemon {
             }
             // Linear finds an issue by its identifier too. One it cannot find
             // is still named in the description.
-            var related = issue.id
+            var related = issueId
             if let identifier = entry.relatedIssue,
                let found = try? await linear.editableIssue(id: LinearIssue.ID(rawValue: identifier.rawValue)) {
                 related = found.id
             }
             let draft = entry.draft(
-                teamId: issue.teamId, relatedIssueId: related, agentIssue: run.identifier, agentIssueURL: issue.url, source: source)
+                teamId: teamId, relatedIssueId: related, agentIssue: run.identifier, agentIssueURL: issueURL, source: source)
             do {
                 try await propose(draft, workspace: workspace)
             } catch {
@@ -642,9 +668,10 @@ actor Daemon {
     /// Proposes a follow-up in `target`, another workspace, as if found there:
     /// in its first watched team, with its key, under its `autonomy`, and
     /// compared with its open issues. The description links the agent's
-    /// issue in `origin`. `relatedIssue` relates only when `target` has it.
+    /// issue in `origin` at `agentIssueURL`, which a GitHub issue's agent
+    /// lacks. `relatedIssue` relates only when `target` has it.
     private func proposeFollowUp(
-        _ entry: FollowUp, in target: WorkspaceConfig, of run: AgentRun, issue: EditableIssue, source: ProposalSource,
+        _ entry: FollowUp, in target: WorkspaceConfig, of run: AgentRun, agentIssueURL: String?, source: ProposalSource,
         from origin: WorkspaceConfig
     ) async throws {
         let linear = LinearClient(apiKey: target.apiKey)
@@ -655,7 +682,7 @@ actor Daemon {
             related = found.id
         }
         let draft = entry.draft(
-            teamId: teamId, relatedIssueId: related, agentIssue: run.identifier, agentIssueURL: issue.url,
+            teamId: teamId, relatedIssueId: related, agentIssue: run.identifier, agentIssueURL: agentIssueURL,
             fromWorkspace: origin.name, source: source)
         try await propose(draft, workspace: target)
         log("Proposed \(run.identifier)'s follow-up \"\(entry.title)\" in the \(target.name) workspace", workspace: origin.name)
@@ -894,6 +921,18 @@ actor Daemon {
         }
         state.recordWaiting(blocked: plan.blocked, needsHuman: plan.needsHuman, workspace: workspace)
         save()
+    }
+
+    func filterUnprocessed(_ issues: [GitHubIssue], workspace: String) -> [GitHubIssue] {
+        issues.filter { !state.isProcessed($0.issueId, workspace: workspace) }
+    }
+
+    /// When the workspace's GitHub issues were first polled; now, the first
+    /// time.
+    func gitHubIssuesSince(workspace: String) -> Date {
+        let since = state.gitHubIssuesSince(workspace: workspace)
+        save()
+        return since
     }
 
     /// Lower pull requests first, so a change to one reaches the pull

@@ -29,7 +29,8 @@ struct FollowUp: Codable, Sendable, Equatable {
     /// the issue it follows from: its `relatedIssue`, or else the agent's own
     /// issue, so that a match with an open issue becomes a relation between
     /// the two; nil in another workspace when `relatedIssue` is not found
-    /// there, as Linear cannot relate issues across workspaces.
+    /// there, as Linear cannot relate issues across workspaces, and nil for a
+    /// GitHub issue's agent, which has no Linear issue.
     /// `agentIssueURL` links the agent's issue; `fromWorkspace` names the
     /// agent's workspace when the issue goes to another.
     func draft(
