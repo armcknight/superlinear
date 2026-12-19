@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.0.0] 2026-12-19
+
 ### Added
 
 - `"mergePullRequest": "auto"` in `autonomy` makes the daemon squash-merge its agents' pull requests as an admin, one at a time, each brought up to date and merged once CI passes, with an agent to fix CI that the update broke.
