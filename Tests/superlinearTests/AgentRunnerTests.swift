@@ -29,9 +29,15 @@ struct AgentRunnerTests {
         #expect(prompt.contains("gh issue view 12"))
         #expect(prompt.contains("Closes #12"))
         #expect(!AgentRunner.prompt(for: run).contains("gh issue view"))
-        // The same rules as every other agent.
-        #expect(prompt.contains(followUpInstructions))
+        // The same rules as every other agent, but with no Linear issue to
+        // comment on when the fix belongs in another repository.
+        #expect(prompt.contains(followUpEntryInstructions))
+        #expect(prompt.contains("Work only in this worktree, in this repository."))
+        #expect(!prompt.contains("linctl"))
+        #expect(AgentRunner.prompt(for: run).contains(followUpInstructions))
         #expect(prompt.contains("GitHub's spending limit"))
+        let others = [FollowUpWorkspace(name: "templatr", repoPath: "~/repos/templatr")]
+        #expect(AgentRunner.prompt(for: gitHub, otherWorkspaces: others).contains("- `templatr`"))
     }
 
     @Test("A review run on a GitHub issue reads the issue from GitHub, not Linear")

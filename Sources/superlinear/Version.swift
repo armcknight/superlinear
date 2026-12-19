@@ -1,5 +1,5 @@
 enum Superlinear {
     // Bumped by `make patch` / `minor` / `major` via vrsn, and checked against the
     // git tag by the release workflow.
-static let version = "3.1.0"
+static let version = "4.0.0"
 }

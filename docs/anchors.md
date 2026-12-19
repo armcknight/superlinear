@@ -18,6 +18,7 @@ Rules:
 | [`lifecycle.md#github-issues`](lifecycle.md#github-issues) | GitHub issues: issues you open or comment `/superlinear-do` on. |
 | [`lifecycle.md#ready-gate`](lifecycle.md#ready-gate) | The ready gate: blockers, human labels and holds. |
 | [`lifecycle.md#agent`](lifecycle.md#agent) | The agent: the queue, the worktree and the prompt. |
+| [`lifecycle.md#own-repository`](lifecycle.md#own-repository) | Agents stay in their own repository. |
 | [`lifecycle.md#linear-key`](lifecycle.md#linear-key) | The workspace's Linear key in every Claude session. |
 | [`lifecycle.md#pull-request`](lifecycle.md#pull-request) | The pull request, and how the daemon follows it. |
 | [`lifecycle.md#reviews`](lifecycle.md#reviews) | Reviews that bring an agent back. |

@@ -1,9 +1,27 @@
 import Darwin
 import Foundation
 
+/// Where an agent may work. Agents stay in their own repository:
+/// superlinear watches only the pull request from the issue's branch there,
+/// so work done in another repository would never be followed, merged or
+/// completed. `gitHubIssue` is the GitHub issue's number, when the run comes
+/// from GitHub: that agent has no Linear issue to comment on, and does not
+/// comment on the GitHub issue.
+func ownRepositoryInstructions(gitHubIssue: Int? = nil) -> String {
+    let stop = gitHubIssue == nil
+        ? "add a follow-up for it as below, comment on the Linear issue with `direnv exec . linctl` to say where the fix belongs, and stop without a pull request."
+        : "add a follow-up for it as below, and stop without a pull request."
+    return """
+    Work only in this worktree, in this repository. Do not change, commit to, push to or open pull \
+    requests in any other repository, not even one this project uses or copies files from, such as a \
+    shared template or workflow: superlinear follows only this branch's pull request. If the fix for \
+    this issue belongs in another repository, do not make it there: \(stop)
+    """
+}
+
 /// What every agent does with work it finds outside its issue. The daemon
 /// reads the file when the agent exits and proposes each entry.
-let followUpInstructions = """
+let followUpEntryInstructions = """
 When you find a bug or missing work outside this issue, do not fix it and do not create Linear \
 issues. Instead, add an entry to the JSON array in `\(FollowUpFile.directory)/\(FollowUpFile.name)` at \
 the root of the worktree, and create the file and its directory if they do not exist. Git ignores \
@@ -15,6 +33,16 @@ the file; do not commit it. Each entry is an object with these keys:
 - `relatedIssue`: optional; the identifier, such as `ABC-12`, of an issue it blocks or relates to.
 When you exit, superlinear proposes a Linear issue for each entry.
 """
+
+/// The rules on where to work and on follow-ups, for every agent on a Linear
+/// issue.
+let followUpInstructions = followUpRules(gitHubIssue: nil)
+
+/// The rules on where to work and on follow-ups, for an agent on
+/// `gitHubIssue` when it is set, or else on a Linear issue.
+func followUpRules(gitHubIssue: Int?) -> String {
+    ownRepositoryInstructions(gitHubIssue: gitHubIssue) + "\n\n" + followUpEntryInstructions
+}
 
 /// Another configured workspace, as agents' prompts name it, for follow-ups
 /// that belong to its project.
@@ -33,8 +61,9 @@ func otherWorkspacesSection(_ workspaces: [FollowUpWorkspace]) -> String {
     \(lines.joined(separator: "\n"))
     When the bug or missing work you find belongs to one of those projects, not this one, as in a \
     shared workflow or template this project uses, add `"workspace"` with that project's name to its \
-    follow-up entry, and superlinear proposes the issue there. `relatedIssue` then names an issue of \
-    that project, if any. Leave `workspace` out for work in this project.
+    follow-up entry, and superlinear proposes the issue there, for that project's own agent. \
+    `relatedIssue` then names an issue of that project, if any. Leave `workspace` out for work in \
+    this project.
     """
 }
 
@@ -77,7 +106,7 @@ func gitHubIssuePrompt(number: Int) -> String {
     If CI jobs did not start because of GitHub's spending limit or a billing problem, that is not a \
     failure to fix: do not change code for it, stop monitoring CI, and say so in the pull request description.
 
-    \(followUpInstructions)
+    \(followUpRules(gitHubIssue: number))
     """
 }
 
@@ -204,7 +233,7 @@ func reviewPrompt(for review: ReviewRequest, comments: CommentContext? = nil, gi
     stop. If you encounter ambiguity, make a reasonable decision and document it in the pull \
     request description.
 
-    \(followUpInstructions)
+    \(followUpRules(gitHubIssue: gitHubIssue))
     """
     if let comments, !comments.new.isEmpty { prompt += "\n\n" + ownerCommentsSection(comments) }
     return prompt
@@ -260,7 +289,7 @@ func conflictPrompt(for conflict: ConflictRequest, gitHubIssue: Int? = nil) -> S
     stop. If you encounter ambiguity, make a reasonable decision and document it in the pull \
     request description.
 
-    \(followUpInstructions)
+    \(followUpRules(gitHubIssue: gitHubIssue))
     """
 }
 
@@ -301,7 +330,7 @@ func ciFailurePrompt(for failure: CIFailureRequest, gitHubIssue: Int? = nil) -> 
     Do not post comments on GitHub. If the checks pass on the branch's head already, stop. If you \
     encounter ambiguity, make a reasonable decision and document it in the pull request description.
 
-    \(followUpInstructions)
+    \(followUpRules(gitHubIssue: gitHubIssue))
     """
 }
 
@@ -461,7 +490,7 @@ struct AgentRunner: Sendable {
     /// follow-ups name `otherWorkspaces`, for follow-ups that belong there.
     static func prompt(for run: AgentRun, otherWorkspaces: [FollowUpWorkspace] = []) -> String {
         let prompt = basePrompt(for: run)
-        guard !otherWorkspaces.isEmpty, prompt.contains(followUpInstructions) else { return prompt }
+        guard !otherWorkspaces.isEmpty, prompt.contains(followUpEntryInstructions) else { return prompt }
         return prompt + "\n\n" + otherWorkspacesSection(otherWorkspaces)
     }
 
