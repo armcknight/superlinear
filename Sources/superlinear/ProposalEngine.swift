@@ -183,6 +183,10 @@ struct ProposalEngine: Sendable {
     /// Decides whether a new issue is the same work as an open issue or a
     /// proposal.
     let duplicates: any DuplicateJudging
+    /// The state types a new issue applied at `auto` is created in, the
+    /// first its team has, so that an agent picks it up. Empty leaves it in
+    /// the team's default state.
+    var autoCreatedIssueStates: [LinearStateType] = []
 
     enum Screening: Equatable {
         /// Store this proposal, and apply it at once when `applyNow`.
@@ -348,6 +352,14 @@ struct ProposalEngine: Sendable {
         return proposal
     }
 
+    /// The team's first state of the first of `autoCreatedIssueStates` it
+    /// has, or nil for Linear's default.
+    private func autoCreatedIssueStateId(teamId: LinearTeam.ID) async throws -> LinearState.ID? {
+        guard !autoCreatedIssueStates.isEmpty else { return nil }
+        let states = try await linear.teamStates(id: teamId)
+        return autoCreatedIssueStates.lazy.compactMap { states.first($0)?.id }.first
+    }
+
     private enum Outcome {
         case applied(JSONValue)
         case handsOff(String)
@@ -368,8 +380,9 @@ struct ProposalEngine: Sendable {
             let body = [description, proposal.source.line]
                 .filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
                 .joined(separator: "\n\n")
+            let stateId = try await autoCreatedIssueStateId(teamId: teamId)
             return .applied(try await linear.createIssue(
-                teamId: teamId, projectId: projectId, title: title, description: body, labelIds: [labelId], stateId: nil
+                teamId: teamId, projectId: projectId, title: title, description: body, labelIds: [labelId], stateId: stateId
             ).response)
 
         case .editIssue(let oldText, let newText):

@@ -1014,7 +1014,8 @@ actor Daemon {
     private func proposalEngine(_ workspace: WorkspaceConfig) -> ProposalEngine {
         ProposalEngine(
             workspace: workspace.name, autonomy: workspace.autonomy,
-            linear: LinearClient(apiKey: workspace.apiKey), audit: AuditLog(), duplicates: ClaudeDuplicateJudge()
+            linear: LinearClient(apiKey: workspace.apiKey), audit: AuditLog(), duplicates: ClaudeDuplicateJudge(),
+            autoCreatedIssueStates: workspace.autoCreatedIssueStates
         )
     }
 

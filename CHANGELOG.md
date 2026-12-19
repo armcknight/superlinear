@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `"mergePullRequest": "auto"` in `autonomy` makes the daemon squash-merge its agents' pull requests as an admin once CI passes and they merge cleanly.
+
+### Changed
+
+- A new issue created with `createIssue` at `auto` starts in a ready state, such as Todo, so an agent picks it up.
+
 ## [2.0.1] 2026-12-18
 
 ### Fixed

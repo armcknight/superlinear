@@ -14,7 +14,7 @@ The workspace's [`autonomy`](configuration.md#autonomy) config sets what happens
 
 | Level | Effect |
 | --- | --- |
-| `auto` | Applied at once, and still listed for review. |
+| `auto` | Applied at once, and still listed for review. A new issue is created in a state an agent starts from: see [New issues at `auto`](configuration.md#auto-created-issues). |
 | `review` | Put in Linear for you to approve or reject there. See [Reviewing proposals in Linear](#standup). |
 | `never` | Not proposed at all. |
 

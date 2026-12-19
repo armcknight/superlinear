@@ -46,10 +46,19 @@ struct Autonomy: Sendable, Equatable {
         uniqueKeysWithValues: ProposalKind.allCases.map { ($0, $0 == .addRelation ? .auto : .review) }
     )
 
-    var levels: [ProposalKind: TrustLevel] = Autonomy.defaults
+    /// The `autonomy` key for merging agents' pull requests, which is no
+    /// proposal: `auto` merges them once CI passes, `review` leaves them to
+    /// the owner.
+    static let mergePullRequestKey = "mergePullRequest"
 
-    init(overrides: [ProposalKind: TrustLevel] = [:]) {
+    var levels: [ProposalKind: TrustLevel] = Autonomy.defaults
+    /// Whether the daemon merges agents' pull requests: `auto`, or `review`
+    /// for the owner to merge them.
+    var mergePullRequest: TrustLevel = .review
+
+    init(overrides: [ProposalKind: TrustLevel] = [:], mergePullRequest: TrustLevel = .review) {
         levels.merge(overrides) { _, override in override }
+        self.mergePullRequest = mergePullRequest
     }
 
     func level(for kind: ProposalKind) -> TrustLevel {

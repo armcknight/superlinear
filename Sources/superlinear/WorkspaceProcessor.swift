@@ -14,7 +14,8 @@ struct WorkspaceProcessor: Sendable {
         let handled = await daemon.handledIssueIds(workspace: workspace.name)
         var plan = IssueSelection.plan(candidates, workspace: workspace, handled: handled, stackBases: [:])
         // Each step checks first, as one hitting the rate limit pauses the rest.
-        let listing = PullRequestListing(repoPath: NSString(string: workspace.repoPath).expandingTildeInPath)
+        let listing = PullRequestListing(
+            repoPath: NSString(string: workspace.repoPath).expandingTildeInPath, withChecks: workspace.autoMerge)
         if workspace.stacking, !plan.blocked.isEmpty, await daemon.gitHubAvailable() {
             let bases = await stackBases(for: plan, listing: listing)
             if !bases.isEmpty {
@@ -533,6 +534,7 @@ struct WorkspaceProcessor: Sendable {
                     of: pending, pullRequests: pullRequests, linear: comments?.reviews[pending.issueId], repoPath: repoPath) == .none
                 else { continue }
                 await checkConflicts(of: pending, pullRequests: pullRequests, listing: listing)
+                if workspace.autoMerge { await autoMerge(pending, pullRequests: pullRequests, repoPath: repoPath) }
                 continue
             case .merged(let pr):
                 log("\(pending.identifier) merged in \(pr.url)")
@@ -810,6 +812,26 @@ struct WorkspaceProcessor: Sendable {
         log("\(pending.identifier)'s pull request conflicts with \(base): \(pullRequest.url)")
         await daemon.enqueueConflictResolution(
             of: pending, pullRequest: pullRequest, baseBranch: base, attempt: attempt, workspace: workspace)
+    }
+
+    /// Merges the open pull request, in a workspace with `mergePullRequest` at `auto`,
+    /// once CI passes on it and it merges cleanly into the default branch.
+    /// The next poll finds the merge and completes the issue.
+    private func autoMerge(_ pending: PendingMerge, pullRequests: [PullRequest], repoPath: String) async {
+        guard let pullRequest = pullRequests.first(where: { $0.state == .open }) else { return }
+        let defaultBranch = Git.defaultBranch(in: repoPath) ?? "main"
+        guard case .merge(let head) = AutoMerge.decision(for: pullRequest, defaultBranch: defaultBranch) else { return }
+        do {
+            try await PullRequestChecker().merge(number: pullRequest.number, head: head, repoPath: repoPath)
+        } catch {
+            if await pausedForRateLimit(error, repoPath: repoPath) { return }
+            await logOnce("Could not merge \(pending.identifier)'s \(pullRequest.url): \(error)")
+            return
+        }
+        log("Merged \(pending.identifier)'s \(pullRequest.url) at \(head.prefix(7))")
+        await daemon.recordActivity(
+            ActivityEvent(time: Date(), kind: .autoMerged, identifier: pending.identifier, detail: pullRequest.url),
+            workspace: workspace.name)
     }
 
     private enum ReviewCheck {

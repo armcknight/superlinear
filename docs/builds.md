@@ -42,7 +42,7 @@ The build number is `CURRENT_PROJECT_VERSION` in the app's xcconfig, next to `MA
 <a id="release-rule"></a>
 ## The release rule: agents never release
 
-Agents build, test and open pull requests. They never release: no version bumps, tags, deploys, or package or store submissions. superlinear never merges either. A person merges each pull request, and a release is a separate decision a person makes each time.
+Agents build, test and open pull requests. They never release: no version bumps, tags, deploys, or package or store submissions. superlinear does not merge either, unless a workspace sets [`mergePullRequest`](configuration.md#merge-pull-request) to `auto`. A release is a separate decision a person makes each time.
 
 A TestFlight build is a release candidate: `make deploy-beta` tags it and makes a GitHub prerelease. Only the owner makes one. A staging build is not a release: it is for one pull request, and is gone when the pull request closes.
 

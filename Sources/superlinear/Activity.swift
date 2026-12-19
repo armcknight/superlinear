@@ -24,6 +24,9 @@ struct ActivityEvent: Codable, Sendable, Equatable {
         /// The pull request below a stacked one was closed without a merge,
         /// so the daemon made the stacked one a draft.
         case stackBaseClosed
+        /// The daemon merged an agent's pull request, in a workspace with
+        /// `mergePullRequest` at `auto`.
+        case autoMerged
     }
 
     var time: Date
@@ -47,6 +50,7 @@ struct ActivityEvent: Codable, Sendable, Equatable {
         case .issueCompleted: "\(identifier) completed in Linear after its merge"
         case .restacked: "merged the branch below \(identifier)'s pull request into it"
         case .stackBaseClosed: "\(identifier)'s pull request became a draft: the one below it was closed without a merge"
+        case .autoMerged: "merged \(identifier)'s pull request"
         }
         return detail.map { "\(text): \($0)" } ?? text
     }

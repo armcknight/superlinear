@@ -68,7 +68,7 @@ When the agent exits, the issue waits in the state file for its pull request. Ea
 
 Each poll also attaches the pull requests opened from an issue's branch to the issue in Linear, from the first poll after the pull request is opened, so the link is there whether or not Linear's GitHub integration is set up for the repository.
 
-superlinear never merges. Require review before merge on every repository it works on: see [Security](../README.md#security).
+superlinear does not merge, unless the workspace's [`mergePullRequest`](configuration.md#merge-pull-request) is `auto`: see [Automatic merges](#auto-merge). Require review before merge on every other repository it works on: see [Security](../README.md#security).
 
 <a id="reviews"></a>
 ## Reviews
@@ -108,7 +108,7 @@ Each conflict gets one agent. The daemon records the heads of the branch and of 
 <a id="stacks"></a>
 ## Stacks
 
-When an issue's blocker has an open pull request that waits for your review, its dependents wait too, although the code they need exists. With the workspace key [`stacking`](configuration.md#stacking), on by default, dependent work starts on top of the blocker's branch, as a pull request that targets that branch. You review and merge bottom-up; superlinear never merges.
+When an issue's blocker has an open pull request that waits for your review, its dependents wait too, although the code they need exists. With the workspace key [`stacking`](configuration.md#stacking), on by default, dependent work starts on top of the blocker's branch, as a pull request that targets that branch. You review and merge bottom-up; superlinear does not merge, unless [`mergePullRequest`](configuration.md#merge-pull-request) is `auto`, which merges bottom-up too: see [Automatic merges](#auto-merge).
 
 <a id="stackable"></a>
 ### Which issues stack
@@ -185,6 +185,22 @@ When the limit is used up, or a payment fails, GitHub starts no jobs in private 
 ### Where pauses show
 
 `superlinear status` begins with one line for each active pause, such as `Claude usage limit: paused until 15:00 (next check 14:15), 3 sessions waiting` and `GitHub Actions spending limit: CI not started in 2 repositories since 10:12`. A macOS notification is posted when a pause starts, and one when it ends. Each workspace's Risks section lists the active pauses and the work they hold back. Both pauses are kept in the state file, so a restarted daemon keeps them.
+
+<a id="auto-merge"></a>
+## Automatic merges
+
+With [`mergePullRequest`](configuration.md#merge-pull-request) at `auto` in the workspace's `autonomy`, the daemon merges the pull requests its agents open, with no review. Turn it on only for a repository where you do not plan to review the agents' work. With `createIssue` at `auto` as well, the issues the agents and the planning job find are created ready to start, so the project goes on with no one: see [New issues at `auto`](configuration.md#auto-created-issues).
+
+Each poll, after the [reviews](#reviews) and [conflicts](#conflicts) of an issue awaiting its merge are checked and no agent is queued for them, the daemon merges its open pull request when all of these are true:
+
+- It is not a draft.
+- It targets the default branch. A [stacked](#stacks) pull request waits for the one below it to merge and for the daemon to retarget it and merge the new base in; then its CI runs again. A stack thus merges bottom-up.
+- GitHub reports that it merges cleanly. A pull request GitHub has not checked yet waits for a later poll, and one that conflicts gets a [conflict agent](#conflicts) first.
+- Its checks have all passed. A pull request with checks running, failing, or none reported waits.
+
+It runs `gh pr merge <number> --squash --admin --match-head-commit <sha>`, so GitHub refuses the merge if the branch moved after the checks passed. The branch is not deleted, and the pull request keeps its commits, reviews and conversation, and shows as merged.
+
+Agents open pull requests as you, and GitHub never counts an author's own approval, so a rule that requires a review could never pass. `--admin` bypasses it, as an admin may in the GitHub interface: you can keep the rule for your own pull requests. This works only where admins may bypass the rule: in a ruleset, the Admin role is on its bypass list; in classic branch protection, "Do not allow bypassing the above settings" is off. Where they may not, GitHub refuses the merge and the daemon logs the refusal once. `--admin` passes the rule's other requirements too, such as required checks, so the daemon checks CI and conflicts itself, as above. The next poll finds the merge and goes on as for any other: see [The merge and completion](#merge). `superlinear status` lists each automatic merge under "Done autonomously".
 
 <a id="merge"></a>
 ## The merge and completion

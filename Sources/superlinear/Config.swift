@@ -40,6 +40,18 @@ struct WorkspaceConfig: Decodable, Sendable {
     let stacking: Bool
     /// How many pull requests a stack may hold, the bottom one included.
     let maxStackDepth: StackBase.Depth
+    /// Whether the daemon merges the pull requests its agents open, once
+    /// CI passes and they merge cleanly, with no review.
+    var autoMerge: Bool { autonomy.mergePullRequest == .auto }
+    /// The state types an issue created with `createIssue` at `auto` goes
+    /// into, the first one its team has: a state an agent starts from, so
+    /// the work goes on with no one to move it.
+    var autoCreatedIssueStates: [LinearStateType] {
+        switch selection {
+        case .new: [.unstarted]
+        case .ready: readyStates
+        }
+    }
 
     enum CodingKeys: String, CodingKey {
         case name, apiKey, repoPath, teamIds, pollIntervalSeconds, selection, readyStates, humanLabels
@@ -65,17 +77,29 @@ struct WorkspaceConfig: Decodable, Sendable {
         humanLabels = try container.decodeIfPresent([String].self, forKey: .humanLabels) ?? Self.defaultHumanLabels
         // A misspelt kind would otherwise leave its default in force unseen.
         var overrides: [ProposalKind: TrustLevel] = [:]
+        var mergePullRequest = TrustLevel.review
         for (key, level) in try container.decodeIfPresent([String: TrustLevel].self, forKey: .autonomy) ?? [:] {
+            if key == Autonomy.mergePullRequestKey {
+                // Pull requests are opened either way; only who merges them is
+                // a choice.
+                guard level != .never else {
+                    throw DecodingError.dataCorruptedError(
+                        forKey: .autonomy, in: container,
+                        debugDescription: "\(Autonomy.mergePullRequestKey) takes \"auto\" or \"review\", not \"never\"")
+                }
+                mergePullRequest = level
+                continue
+            }
             guard let kind = ProposalKind(rawValue: key) else {
                 throw DecodingError.dataCorruptedError(
                     forKey: .autonomy, in: container,
                     debugDescription: "Unknown proposal kind \"\(key)\". Known kinds: "
-                        + ProposalKind.allCases.map(\.rawValue).joined(separator: ", ")
+                        + (ProposalKind.allCases.map(\.rawValue) + [Autonomy.mergePullRequestKey]).joined(separator: ", ")
                 )
             }
             overrides[kind] = level
         }
-        autonomy = Autonomy(overrides: overrides)
+        autonomy = Autonomy(overrides: overrides, mergePullRequest: mergePullRequest)
         let expiry = try container.decodeIfPresent(Int.self, forKey: .proposalExpiryDays) ?? Self.defaultProposalExpiryDays
         proposalExpiryDays = max(1, expiry)
         planning = try container.decodeIfPresent(PlanningConfig.self, forKey: .planning) ?? PlanningConfig()
