@@ -322,7 +322,7 @@ enum LinearQuery: CaseIterable, Sendable {
             }
             """
         case .completedIssuesSince: """
-            query CompletedIssues($after: DateComparator, $cursor: String) {
+            query CompletedIssues($after: NullableDateComparator, $cursor: String) {
               issues(filter: { completedAt: $after }, orderBy: updatedAt, first: 50, after: $cursor) {
                 nodes { identifier completedAt }
                 pageInfo { hasNextPage endCursor }
@@ -330,7 +330,7 @@ enum LinearQuery: CaseIterable, Sendable {
             }
             """
         case .completedIssuesSinceInTeams: """
-            query CompletedIssues($after: DateComparator, $teamIds: [ID!], $cursor: String) {
+            query CompletedIssues($after: NullableDateComparator, $teamIds: [ID!], $cursor: String) {
               issues(
                 filter: { completedAt: $after, team: { id: { in: $teamIds } } }
                 orderBy: updatedAt

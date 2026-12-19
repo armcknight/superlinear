@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The planning job starts again after Linear changed the `completedAt` filter to `NullableDateComparator`.
+
 ## [2.0.0] 2026-11-03
 
 ### Added
