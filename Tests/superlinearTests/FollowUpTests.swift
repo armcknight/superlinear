@@ -205,6 +205,8 @@ struct FollowUpProposalTests {
             #expect(prompt.contains("do not create Linear issues"))
             #expect(prompt.contains("`bug`, `task`, `test`, `spec`"))
             #expect(prompt.contains("`relatedIssue`"))
+            #expect(prompt.contains("Work only in this worktree, in this repository."))
+            #expect(prompt.contains("push to or open pull requests in any other repository"))
         }
     }
 }

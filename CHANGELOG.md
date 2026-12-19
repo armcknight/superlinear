@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Agents work only in their own repository; a fix that belongs in another becomes a follow-up for that project.
+
 ## [3.1.0] 2026-12-19
 
 ### Added

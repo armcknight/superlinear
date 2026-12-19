@@ -2,8 +2,18 @@ import Darwin
 import Foundation
 
 /// What every agent does with work it finds outside its issue. The daemon
-/// reads the file when the agent exits and proposes each entry.
+/// reads the file when the agent exits and proposes each entry. Agents stay
+/// in their own repository: superlinear watches only the pull request from
+/// the issue's branch there, so work done in another repository would
+/// never be followed, merged or completed.
 let followUpInstructions = """
+Work only in this worktree, in this repository. Do not change, commit to, push to or open pull \
+requests in any other repository, not even one this project uses or copies files from, such as a \
+shared template or workflow: superlinear follows only this branch's pull request. If the fix for \
+this issue belongs in another repository, do not make it there: add a follow-up for it as below, \
+comment on the Linear issue with `direnv exec . linctl` to say where the fix belongs, and stop \
+without a pull request.
+
 When you find a bug or missing work outside this issue, do not fix it and do not create Linear \
 issues. Instead, add an entry to the JSON array in `\(FollowUpFile.directory)/\(FollowUpFile.name)` at \
 the root of the worktree, and create the file and its directory if they do not exist. Git ignores \
@@ -33,8 +43,9 @@ func otherWorkspacesSection(_ workspaces: [FollowUpWorkspace]) -> String {
     \(lines.joined(separator: "\n"))
     When the bug or missing work you find belongs to one of those projects, not this one, as in a \
     shared workflow or template this project uses, add `"workspace"` with that project's name to its \
-    follow-up entry, and superlinear proposes the issue there. `relatedIssue` then names an issue of \
-    that project, if any. Leave `workspace` out for work in this project.
+    follow-up entry, and superlinear proposes the issue there, for that project's own agent. \
+    `relatedIssue` then names an issue of that project, if any. Leave `workspace` out for work in \
+    this project.
     """
 }
 
