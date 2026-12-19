@@ -341,6 +341,10 @@ struct ProposalEngine: Sendable {
                 proposal.status = .rejected
                 proposal.decidedAt = now
                 proposal.rejectionReason = "\(identifier) has the label \"\(Self.handsOffLabel)\""
+            case .closed(let reason):
+                proposal.status = .rejected
+                proposal.decidedAt = now
+                proposal.rejectionReason = reason
             case .changed(let note, let updatedAt):
                 proposal.trust = .review
                 proposal.reviewNote = note
@@ -363,6 +367,8 @@ struct ProposalEngine: Sendable {
     private enum Outcome {
         case applied(JSONValue)
         case handsOff(String)
+        /// The issue is completed, canceled or a duplicate, for this reason.
+        case closed(String)
         /// The target changed in Linear; `updatedAt` is its time now.
         case changed(String, updatedAt: Date)
     }
@@ -445,6 +451,8 @@ struct ProposalEngine: Sendable {
     /// issue is hands off, or it changed after the proposal was made.
     private func refusal(of proposal: Proposal, on issue: EditableIssue) -> Outcome? {
         if issue.handsOff { return .handsOff(issue.identifier) }
+        // Done with already: closing it would cancel finished work.
+        if let reason = ProposalKind.closedReason(issue.stateType, identifier: issue.identifier) { return .closed(reason) }
         if let proposed = proposal.targetUpdatedAt,
            issue.updatedAt > proposed.addingTimeInterval(Self.updatedAtTolerance) {
             return .changed(changedNote(proposal.target, name: issue.identifier), updatedAt: issue.updatedAt)

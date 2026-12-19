@@ -15,6 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A new issue created with `createIssue` at `auto` starts in a ready state, such as Todo, so an agent picks it up.
 
+### Fixed
+
+- An issue whose pull request merges while its agent still runs is marked done at the next poll, not when the agent ends.
+- An edit, closure or promotion proposed on an issue that is completed or canceled since is rejected, not applied, and its label comes off.
+
 ## [2.0.1] 2026-12-18
 
 ### Fixed

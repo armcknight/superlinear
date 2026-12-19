@@ -447,7 +447,9 @@ struct WorkspaceProcessor: Sendable {
     }
 
     /// Links the pull requests of agents still running, which open them well
-    /// before they end, as they go on to watch CI.
+    /// before they end, as they go on to watch CI. One that merged while its
+    /// agent runs completes the issue at once, rather than when the agent
+    /// ends; the merge watch after the agent removes the worktree.
     private func linkRunningAgentsPullRequests(client: LinearClient, listing: PullRequestListing) async {
         let runs = await daemon.launchedRuns(workspace: workspace.name)
         guard !runs.isEmpty else { return }
@@ -463,6 +465,25 @@ struct WorkspaceProcessor: Sendable {
             // Most running agents have no pull request yet.
             let pullRequests = all.filter { $0.headRefName == run.branchName }
             await link(pullRequests, issueId: run.issueId, identifier: run.identifier, client: client)
+            if case .merged(let merged) = MergeStatus.of(pullRequests) {
+                await completeMergedWhileRunning(run, pullRequest: merged, client: client)
+            }
+        }
+    }
+
+    /// Marks the issue done in Linear, once per daemon run. A failure is
+    /// left to the merge watch after the agent, which tries each poll.
+    private func completeMergedWhileRunning(_ run: AgentRun, pullRequest: PullRequest, client: LinearClient) async {
+        guard await daemon.firstReport("[\(workspace.name)] merged while running: \(run.issueId) \(pullRequest.url)") else { return }
+        do {
+            guard try await client.completeIssue(id: run.issueId) else { return }
+            log("\(run.identifier) merged in \(pullRequest.url) while its agent runs; marked it done in Linear")
+            await daemon.recordActivity(
+                ActivityEvent(time: Date(), kind: .issueCompleted, identifier: run.identifier, detail: pullRequest.url),
+                workspace: workspace.name)
+        } catch {
+            log("Could not mark \(run.identifier) done in Linear after its merge in \(pullRequest.url); "
+                + "trying again when its agent ends: \(error)")
         }
     }
 

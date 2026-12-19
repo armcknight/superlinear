@@ -216,6 +216,8 @@ Agents open pull requests as you, and GitHub never counts an author's own approv
 
 When the pull request merges, the issue moves to its team's first completed state in Linear, unless it is already completed, canceled or marked a duplicate, and `work finish <branch>` removes the worktree and the local branch. If that fails, the daemon's [worktree sweep](operations.md#disk-space) tries again at its next run. If Linear cannot be updated, the next poll tries again. With Linear's GitHub integration installed for the repository, Linear moves the issue to done when the pull request merges, by default; without it, the daemon does.
 
+A pull request can merge while its agent still runs, as when you merge it while the agent watches CI. The next poll then completes the issue in Linear at once; the agent goes on until it ends, and the merge watch after it removes the worktree.
+
 A task is completed only when both its pull request is merged and its Linear issue is done.
 
 <a id="started-issue-sweep"></a>
