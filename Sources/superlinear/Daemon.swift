@@ -441,7 +441,11 @@ actor Daemon {
                 stack.baseHead = head
                 run.stack = stack
             }
-            let (launched, process) = try runner.launch(run, mode: mode, repoPath: repoPath, apiKey: workspace.apiKey) { [run] status in
+            let others = config.workspaces.filter { $0.name != workspace.name }
+                .map { FollowUpWorkspace(name: $0.name, repoPath: $0.repoPath) }
+            let (launched, process) = try runner.launch(
+                run, mode: mode, repoPath: repoPath, apiKey: workspace.apiKey, otherWorkspaces: others
+            ) { [run] status in
                 Task { await self.finish(run, status: status, workspace: workspace.name) }
             }
             processes[run.issueId] = process
@@ -602,6 +606,20 @@ actor Daemon {
         }
         var remaining: [FollowUp] = []
         for entry in entries {
+            if let name = entry.workspace, name != workspace.name {
+                if let target = self.workspace(named: name) {
+                    do {
+                        try await proposeFollowUp(entry, in: target, of: run, issue: issue, source: source, from: workspace)
+                    } catch {
+                        log("Could not propose \(run.identifier)'s follow-up \"\(entry.title)\" in the \(name) workspace: \(error)",
+                            workspace: workspace.name)
+                        remaining.append(entry)
+                    }
+                    continue
+                }
+                log("\(run.identifier)'s follow-up \"\(entry.title)\" names the workspace \"\(name)\", which is not configured; "
+                    + "proposing it here", workspace: workspace.name)
+            }
             // Linear finds an issue by its identifier too. One it cannot find
             // is still named in the description.
             var related = issue.id
@@ -609,7 +627,8 @@ actor Daemon {
                let found = try? await linear.editableIssue(id: LinearIssue.ID(rawValue: identifier.rawValue)) {
                 related = found.id
             }
-            let draft = entry.draft(teamId: issue.teamId, relatedIssueId: related, agentIssue: run.identifier, source: source)
+            let draft = entry.draft(
+                teamId: issue.teamId, relatedIssueId: related, agentIssue: run.identifier, agentIssueURL: issue.url, source: source)
             do {
                 try await propose(draft, workspace: workspace)
             } catch {
@@ -618,6 +637,28 @@ actor Daemon {
             }
         }
         return remaining
+    }
+
+    /// Proposes a follow-up in `target`, another workspace, as if found there:
+    /// in its first watched team, with its key, under its `autonomy`, and
+    /// compared with its open issues. The description links the agent's
+    /// issue in `origin`. `relatedIssue` relates only when `target` has it.
+    private func proposeFollowUp(
+        _ entry: FollowUp, in target: WorkspaceConfig, of run: AgentRun, issue: EditableIssue, source: ProposalSource,
+        from origin: WorkspaceConfig
+    ) async throws {
+        let linear = LinearClient(apiKey: target.apiKey)
+        let teamId = try await linear.proposalTeamId(teamIds: target.teamIds)
+        var related: LinearIssue.ID?
+        if let identifier = entry.relatedIssue,
+           let found = try? await linear.editableIssue(id: LinearIssue.ID(rawValue: identifier.rawValue)) {
+            related = found.id
+        }
+        let draft = entry.draft(
+            teamId: teamId, relatedIssueId: related, agentIssue: run.identifier, agentIssueURL: issue.url,
+            fromWorkspace: origin.name, source: source)
+        try await propose(draft, workspace: target)
+        log("Proposed \(run.identifier)'s follow-up \"\(entry.title)\" in the \(target.name) workspace", workspace: origin.name)
     }
 
     /// Frees the build output of an agent that has ended, as it goes.

@@ -9,6 +9,8 @@ struct EditableIssue: Sendable, Equatable {
     var labels: [String]
     var stateType: LinearStateType
     var teamId: LinearTeam.ID
+    /// Its page in Linear, where the query asked for it.
+    var url: String? = nil
 
     /// Whether superlinear created it, as its label says.
     var createdBySuperlinear: Bool { labels.contains { $0.caseInsensitiveCompare(ProposalEngine.label) == .orderedSame } }

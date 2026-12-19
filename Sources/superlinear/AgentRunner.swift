@@ -16,6 +16,28 @@ the file; do not commit it. Each entry is an object with these keys:
 When you exit, superlinear proposes a Linear issue for each entry.
 """
 
+/// Another configured workspace, as agents' prompts name it, for follow-ups
+/// that belong to its project.
+struct FollowUpWorkspace: Sendable, Equatable {
+    var name: String
+    var repoPath: String
+}
+
+/// What the follow-up instructions say about the other workspaces, or
+/// nothing when there are none.
+func otherWorkspacesSection(_ workspaces: [FollowUpWorkspace]) -> String {
+    guard !workspaces.isEmpty else { return "" }
+    let lines = workspaces.map { "- `\($0.name)`: the repository at \($0.repoPath)" }
+    return """
+    superlinear also works on these projects, each with its own Linear workspace:
+    \(lines.joined(separator: "\n"))
+    When the bug or missing work you find belongs to one of those projects, not this one, as in a \
+    shared workflow or template this project uses, add `"workspace"` with that project's name to its \
+    follow-up entry, and superlinear proposes the issue there. `relatedIssue` then names an issue of \
+    that project, if any. Leave `workspace` out for work in this project.
+    """
+}
+
 private let autonomousPrompt = """
 You are working autonomously on a Linear issue. Do not ask for confirmation at any step — \
 proceed through the entire workflow without pausing.
@@ -346,7 +368,7 @@ struct AgentRunner: Sendable {
     /// status — nil when it left none — once it ends. Returns the run with the
     /// launched process recorded.
     func launch(
-        _ run: AgentRun, mode: LaunchMode, repoPath: String, apiKey: String,
+        _ run: AgentRun, mode: LaunchMode, repoPath: String, apiKey: String, otherWorkspaces: [FollowUpWorkspace] = [],
         onExit: @escaping @Sendable (Int32?) -> Void
     ) throws -> (AgentRun, Process) {
         let fm = FileManager.default
@@ -354,7 +376,7 @@ struct AgentRunner: Sendable {
         try fm.createDirectory(atPath: logsDirectory, withIntermediateDirectories: true)
         try? fm.removeItem(atPath: statusFile(for: run))
 
-        let prompt = mode == .resume ? resumePrompt : Self.prompt(for: run)
+        let prompt = mode == .resume ? resumePrompt : Self.prompt(for: run, otherWorkspaces: otherWorkspaces)
         try prompt.write(toFile: promptFile(for: run), atomically: true, encoding: .utf8)
 
         if !fm.fileExists(atPath: workLog(for: run)) {
@@ -399,8 +421,15 @@ struct AgentRunner: Sendable {
         )
     }
 
-    /// The prompt that starts the run's session.
-    static func prompt(for run: AgentRun) -> String {
+    /// The prompt that starts the run's session. Prompts that take
+    /// follow-ups name `otherWorkspaces`, for follow-ups that belong there.
+    static func prompt(for run: AgentRun, otherWorkspaces: [FollowUpWorkspace] = []) -> String {
+        let prompt = basePrompt(for: run)
+        guard !otherWorkspaces.isEmpty, prompt.contains(followUpInstructions) else { return prompt }
+        return prompt + "\n\n" + otherWorkspacesSection(otherWorkspaces)
+    }
+
+    private static func basePrompt(for run: AgentRun) -> String {
         if let review = run.review { return reviewPrompt(for: review, comments: run.comments) }
         if let conflict = run.conflict { return conflictPrompt(for: conflict) }
         if let ciFailure = run.ciFailure { return ciFailurePrompt(for: ciFailure) }

@@ -53,6 +53,7 @@ Rules:
 | [`planning.md#roadmap-who`](planning.md#roadmap-who) | Who does a step of the roadmap: the rules the data settles. |
 | [`planning.md#roadmap-cross-workspace`](planning.md#roadmap-cross-workspace) | Waits across workspaces: identifiers of another workspace's team. |
 | [`planning.md#follow-ups`](planning.md#follow-ups) | Follow-ups from agents. |
+| [`planning.md#follow-ups-other-workspaces`](planning.md#follow-ups-other-workspaces) | Follow-ups for another workspace's project. |
 | [`planning.md#standup`](planning.md#standup) | Reviewing proposals in Linear. The anchor keeps the name of the command this replaced. |
 | [`planning.md#proposal-comments`](planning.md#proposal-comments) | Questions and requests in comments, answered in Linear. |
 | [`planning.md#issue-comments`](planning.md#issue-comments) | Comments on every issue of the watched teams, handled by the issue's state. |

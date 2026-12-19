@@ -224,6 +224,7 @@ enum LinearQuery: CaseIterable, Sendable {
               issue(id: $id) {
                 id
                 identifier
+                url
                 description
                 updatedAt
                 state { type }
@@ -587,6 +588,7 @@ extension LinearQuery {
         struct Issue: Decodable {
             let id: LinearIssue.ID
             let identifier: String
+            let url: String?
             let description: String?
             let updatedAt: Date
             let state: State
