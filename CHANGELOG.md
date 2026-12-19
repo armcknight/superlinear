@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.1.0] 2026-12-19
+
 ### Added
 
 - A follow-up may name another configured workspace with `workspace`, and its issue is proposed there, with a link to the agent's issue.
