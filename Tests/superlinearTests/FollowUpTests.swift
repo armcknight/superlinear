@@ -134,6 +134,58 @@ struct FollowUpProposalTests {
         #expect(description.contains("Found by the agent working on GH-3."))
     }
 
+    @Test("A follow-up for another workspace's project links the agent's issue and names its workspace")
+    func crossWorkspaceDraft() {
+        var elsewhere = entry
+        elsewhere.workspace = "templatr"
+        elsewhere.relatedIssue = "TEM-3"
+        let draft = elsewhere.draft(
+            teamId: "tem-team", relatedIssueId: nil, agentIssue: "DIF-5", agentIssueURL: "https://linear.app/diffr/issue/DIF-5/x",
+            fromWorkspace: "diffr", source: source)
+        guard case .createIssue(let teamId, _, _, let description, let related) = draft.payload else {
+            Issue.record("Expected a new issue, got \(draft.payload)")
+            return
+        }
+        #expect(teamId == "tem-team")
+        #expect(related == nil)
+        #expect(description.contains("Related to TEM-3."))
+        #expect(description.hasSuffix(
+            "Found by the agent working on [DIF-5](https://linear.app/diffr/issue/DIF-5/x), in the diffr workspace."))
+        #expect(draft.reason == "The agent working on DIF-5 in the diffr workspace reported a bug outside its project")
+        // In its own workspace, the agent's issue is linked too.
+        let own = entry.draft(
+            teamId: "team", relatedIssueId: "i4", agentIssue: "SPL-12", agentIssueURL: "https://linear.app/s/issue/SPL-12/y",
+            source: source)
+        guard case .createIssue(_, _, _, let ownDescription, _) = own.payload else { return }
+        #expect(ownDescription.hasSuffix("Found by the agent working on [SPL-12](https://linear.app/s/issue/SPL-12/y)."))
+    }
+
+    @Test("An entry may name another workspace, and keeps it when written back")
+    func workspaceKey() throws {
+        let contents = FollowUpFile.parse(data("""
+            [{"title": "t", "description": "d", "kind": "task", "evidence": "e", "workspace": "templatr"}]
+            """))
+        guard case .entries(let entries) = contents else {
+            Issue.record("Expected entries, got \(contents)")
+            return
+        }
+        #expect(entries[0].workspace == "templatr")
+        #expect(entry.workspace == nil)
+        let encoded = String(decoding: try JSONEncoder().encode(entry), as: UTF8.self)
+        #expect(!encoded.contains("workspace"))
+    }
+
+    @Test("Prompts that take follow-ups name the other workspaces; with none, nothing is added")
+    func otherWorkspacesInPrompt() {
+        let run = AgentRun(issueId: "id-1", identifier: "SL-1", branchName: "me/sl-1-fix", sessionId: "abc")
+        let others = [FollowUpWorkspace(name: "templatr", repoPath: "~/repos/templatr")]
+        let prompt = AgentRunner.prompt(for: run, otherWorkspaces: others)
+        #expect(prompt.contains("- `templatr`: the repository at ~/repos/templatr"))
+        #expect(prompt.contains("add `\"workspace\"` with that project's name"))
+        #expect(AgentRunner.prompt(for: run) == AgentRunner.prompt(for: run, otherWorkspaces: []))
+        #expect(!AgentRunner.prompt(for: run).contains("superlinear also works on these projects"))
+    }
+
     @Test("The source names the agent's session, issue and pull request")
     func sourceLinks() throws {
         #expect(source.line == "Source: agent session abc for SPL-12, https://github.com/o/r/pull/7")

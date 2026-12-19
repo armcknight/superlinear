@@ -64,7 +64,7 @@ struct CrossReference: Codable, Sendable, Equatable {
                 var named: Set<String> = []
                 // An identifier as people write one in prose: upper case, as
                 // `WOR-7`. A branch name's `wor-7` is not prose.
-                for match in issue.description.matches(of: /\b([A-Z][A-Z0-9]*)-([0-9]+)\b/) {
+                for match in prose(of: issue.description).matches(of: /\b([A-Z][A-Z0-9]*)-([0-9]+)\b/) {
                     let key = String(match.output.1)
                     let target = "\(key)-\(match.output.2)"
                     guard !own.contains(key), !notTeamKeys.contains(key), named.insert(target).inserted else { continue }
@@ -80,6 +80,18 @@ struct CrossReference: Codable, Sendable, Equatable {
             }
         }
         return found
+    }
+
+    /// The description without the lines superlinear adds to say where an
+    /// issue came from: its "Source:" line, and a follow-up's "Found by" line.
+    /// The issue they name is where the work was found, not work to wait for.
+    static func prose(of description: String) -> String {
+        description.split(separator: "\n", omittingEmptySubsequences: false)
+            .filter { line in
+                let text = line.trimmingCharacters(in: .whitespaces)
+                return !text.hasPrefix("Source: ") && !text.hasPrefix(FollowUp.foundByPrefix)
+            }
+            .joined(separator: "\n")
     }
 
     /// Words written like identifiers that name no team, as in UTF-8.

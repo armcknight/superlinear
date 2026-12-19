@@ -13,7 +13,7 @@ extension LinearClient: LinearWriting {
         return EditableIssue(
             id: issue.id, identifier: issue.identifier, description: issue.description ?? "",
             updatedAt: issue.updatedAt, labels: issue.labels.nodes.map(\.name),
-            stateType: issue.state.type, teamId: issue.team.id
+            stateType: issue.state.type, teamId: issue.team.id, url: issue.url
         )
     }
 

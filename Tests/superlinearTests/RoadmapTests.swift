@@ -28,6 +28,28 @@ private func workspace(
         recentMerges: [])
 }
 
+@Suite("Roadmap: provenance lines")
+struct RoadmapProvenanceTests {
+    @Test("Where a follow-up came from is no dependency: the Source and Found by lines are not read")
+    func provenance() {
+        let description = """
+            The shared workflow drops the build context.
+
+            Related to WOR-9.
+
+            Found by the agent working on [DIF-5](https://linear.app/diffr/issue/DIF-5/x), in the diffr workspace.
+
+            Source: agent session abc for DIF-5, https://github.com/o/diffr/pull/10
+            """
+        let references = CrossReference.find(in: [
+            workspace("templatr", key: "TEM", issues: [issue("TEM-70", description: description)]),
+            workspace("diffr", key: "DIF", issues: [issue("DIF-5")]),
+            workspace("workflows", key: "WOR", issues: [issue("WOR-9")]),
+        ])
+        #expect(references.map(\.target.rawValue) == ["WOR-9"])
+    }
+}
+
 private let templatr = workspace(
     "templatr", key: "TEM",
     issues: [

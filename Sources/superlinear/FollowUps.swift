@@ -12,27 +12,43 @@ struct FollowUp: Codable, Sendable, Equatable {
     var kind: Kind
     /// The file and line, the failing command, or the log excerpt that shows it.
     var evidence: String
-    /// The identifier of an issue it blocks or relates to, such as `SPL-4`.
+    /// The identifier of an issue it blocks or relates to, such as `SPL-4`:
+    /// of `workspace`, when that is set.
     var relatedIssue: LinearIssue.Identifier?
+    /// Another configured workspace whose project the work belongs to, by its
+    /// name in the config, as for work in a shared workflow or template that
+    /// the agent's project uses. Nil for the agent's own workspace.
+    var workspace: String?
 
-    /// The proposal of a new issue for it, in the team of the issue the agent
-    /// worked on. `relatedIssueId` is the issue it follows from: its
-    /// `relatedIssue`, or else the agent's own issue, so that a match with an
-    /// open issue becomes a relation between the two. A GitHub issue's agent
-    /// has no Linear issue, so its follow-up may follow from none.
+    /// The line of a follow-up's issue that says where it came from. The
+    /// roadmap does not read the issue it names as a dependency.
+    static let foundByPrefix = "Found by the agent working on "
+
+    /// The proposal of a new issue for it, in `teamId`: the team of the issue
+    /// the agent worked on, or of the workspace it names. `relatedIssueId` is
+    /// the issue it follows from: its `relatedIssue`, or else the agent's own
+    /// issue, so that a match with an open issue becomes a relation between
+    /// the two; nil in another workspace when `relatedIssue` is not found
+    /// there, as Linear cannot relate issues across workspaces, and nil for a
+    /// GitHub issue's agent, which has no Linear issue.
+    /// `agentIssueURL` links the agent's issue; `fromWorkspace` names the
+    /// agent's workspace when the issue goes to another.
     func draft(
-        teamId: LinearTeam.ID, relatedIssueId: LinearIssue.ID?, agentIssue: LinearIssue.Identifier, source: ProposalSource
+        teamId: LinearTeam.ID, relatedIssueId: LinearIssue.ID?, agentIssue: LinearIssue.Identifier,
+        agentIssueURL: String? = nil, fromWorkspace: String? = nil, source: ProposalSource
     ) -> ProposalDraft {
         var lines = [description, "", "Kind: \(kind.rawValue)", "", "Evidence:", "", evidence]
         if let relatedIssue { lines += ["", "Related to \(relatedIssue)."] }
-        lines += ["", "Found by the agent working on \(agentIssue)."]
+        let named = agentIssueURL.map { "[\(agentIssue)](\($0))" } ?? agentIssue.rawValue
+        lines += ["", Self.foundByPrefix + named + (fromWorkspace.map { ", in the \($0) workspace" } ?? "") + "."]
+        let agent = "The agent working on \(agentIssue)" + (fromWorkspace.map { " in the \($0) workspace" } ?? "")
         return ProposalDraft(
             payload: .createIssue(
                 teamId: teamId, projectId: nil, title: title, description: lines.joined(separator: "\n"),
                 relatedIssueId: relatedIssueId
             ),
             target: .team(teamId),
-            reason: "The agent working on \(agentIssue) reported a \(kind.rawValue) outside its issue",
+            reason: "\(agent) reported a \(kind.rawValue) outside its \(fromWorkspace == nil ? "issue" : "project")",
             source: source
         )
     }
