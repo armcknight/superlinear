@@ -8,7 +8,7 @@ extension PullRequest {
     static func best(for branch: String, among pullRequests: [PullRequest]) -> PullRequest? {
         let rank: [State: Int] = [.open: 0, .merged: 1]
         return pullRequests.filter { $0.headRefName == branch }.min { a, b in
-            let (rankA, rankB) = (rank[a.state] ?? 2, rank[b.state] ?? 2)
+            let (rankA, rankB) = (a.state.flatMap { rank[$0] } ?? 2, b.state.flatMap { rank[$0] } ?? 2)
             return rankA == rankB ? a.number > b.number : rankA < rankB
         }
     }

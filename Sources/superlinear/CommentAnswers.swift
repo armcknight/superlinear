@@ -341,7 +341,7 @@ enum CommentAnswerPrompt {
 
     /// The issue a comment is on, as the owner sees it in Linear.
     static func describe(_ issue: IssueComments) -> String {
-        var lines = ["- \(issue.identifier): \(issue.title)", "  - State: \(issue.stateName?.rawValue ?? issue.stateType.rawValue)"]
+        var lines = ["- \(issue.identifier): \(issue.title)", "  - State: \(issue.stateName?.rawValue ?? issue.stateType?.rawValue ?? "unknown")"]
         if let url = issue.url { lines.append("  - Link: \(url)") }
         if !issue.labels.isEmpty { lines.append("  - Labels: " + issue.labels.map(\.rawValue).joined(separator: ", ")) }
         let description = issue.description.trimmingCharacters(in: .whitespacesAndNewlines)

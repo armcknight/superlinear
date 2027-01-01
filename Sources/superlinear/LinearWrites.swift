@@ -22,7 +22,7 @@ extension LinearClient: LinearWriting {
             .similarIssues, variables: [.term: title, .teamId: teamId.rawValue], as: LinearQuery.SimilarIssuesData.self
         ).searchIssues.nodes
         return nodes
-            .filter { !LinearStateType.closed.contains($0.state.type) }
+            .filter { !LinearStateType.isClosed($0.state.type) }
             .map { IssueMatch(id: $0.id, identifier: $0.identifier, title: $0.title, description: $0.description ?? "", url: $0.url) }
     }
 
@@ -45,7 +45,11 @@ extension LinearClient: LinearWriting {
         let team = try await execute(.teamStates, variables: [.id: id.rawValue], as: LinearQuery.TeamStatesData.self).team
         return TeamStates(
             triageEnabled: team.triageEnabled,
-            states: team.states.nodes.map { TeamStates.State(id: $0.id, type: $0.type, position: $0.position) })
+            // A state of a type this build does not know is not one a new
+            // issue goes to.
+            states: team.states.nodes.compactMap { state in
+                state.type.map { TeamStates.State(id: state.id, type: $0, position: state.position) }
+            })
     }
 
     func enableTriage(teamId: LinearTeam.ID) async throws {

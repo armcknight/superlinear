@@ -2,19 +2,20 @@ import Foundation
 import Tagged
 
 /// The type of a Linear workflow state. Every state a team defines has one.
-/// A type Linear adds later decodes as `unknown`, so it does not fail the
-/// query that reads it.
-enum LinearStateType: String, Codable, Sendable, CaseIterable {
-    case triage, backlog, unstarted, started, completed, canceled, duplicate, unknown
-
-    init(from decoder: Decoder) throws {
-        let raw = try decoder.singleValueContainer().decode(String.self)
-        self = LinearStateType(rawValue: raw) ?? .unknown
-    }
+/// A type Linear adds later decodes as nil, so it does not fail the query
+/// that reads it.
+enum LinearStateType: String, ExternalEnum, CaseIterable {
+    case triage, backlog, unstarted, started, completed, canceled, duplicate
 
     /// The types of states an issue is done in, whether it was done, given
     /// up or found to repeat another.
     static let closed: [LinearStateType] = [.completed, .canceled, .duplicate]
+
+    /// Whether `type` is one of the `closed` types; a type this build does
+    /// not know, nil, is not.
+    static func isClosed(_ type: LinearStateType?) -> Bool {
+        type.map(closed.contains) ?? false
+    }
 }
 
 /// An issue an agent may start on. The fields after `team` decide whether
@@ -138,8 +139,9 @@ extension LinearIssue {
 
 /// The types of relation between two issues, as Linear's `IssueRelationType`.
 /// `blocks` and `duplicate` go one way: the issue blocks, or is the duplicate
-/// of, the related one. The others go both ways.
-enum LinearRelationType: String, Codable, Sendable, CaseIterable {
+/// of, the related one. The others go both ways. A type Linear adds later
+/// decodes as nil.
+enum LinearRelationType: String, ExternalEnum, CaseIterable {
     case blocks, duplicate, related, similar
 
     var isDirected: Bool { self == .blocks || self == .duplicate }

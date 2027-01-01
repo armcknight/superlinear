@@ -60,7 +60,7 @@ enum StartedIssueSweep {
     /// into a started state, so an issue reopened after its merge is left
     /// started rather than completed again each poll.
     static func completingMerge(_ issue: LinearIssueStatus, _ pullRequests: [PullRequest]) -> PullRequest? {
-        guard !pullRequests.contains(where: { $0.state == .open }) else { return nil }
+        guard !pullRequests.contains(where: \.mayBeOpen) else { return nil }
         let merges = pullRequests.filter { $0.state == .merged }
         guard let latest = merges.max(by: { ($0.mergedAt ?? .distantPast) < ($1.mergedAt ?? .distantPast) })
         else { return nil }
