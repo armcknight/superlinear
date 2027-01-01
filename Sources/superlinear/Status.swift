@@ -5,7 +5,7 @@ extension PullRequest {
 
     /// The pull request that speaks for `branch`: an open one first, then a
     /// merged one, then a closed one, the newest of each.
-    static func best(for branch: String, among pullRequests: [PullRequest]) -> PullRequest? {
+    static func best(for branch: GitBranch.Name, among pullRequests: [PullRequest]) -> PullRequest? {
         let rank: [State: Int] = [.open: 0, .merged: 1]
         return pullRequests.filter { $0.headRefName == branch }.min { a, b in
             let (rankA, rankB) = (rank[a.state] ?? 2, rank[b.state] ?? 2)
@@ -136,7 +136,7 @@ struct TaskEntry: Sendable, Equatable {
     let category: TaskCategory
     /// A pull request URL, log path, or Linear state, as suits the category.
     let detail: String?
-    var branch = ""
+    var branch: GitBranch.Name = ""
     /// The pull request that speaks for the branch, if any.
     var pullRequest: PullRequest? = nil
     /// What the agent's Claude sessions used, if their transcripts were found.
@@ -220,7 +220,7 @@ struct WorkspaceReport: Sendable {
     var stale: [StaleBranch] = []
     /// Branches whose CI the GitHub Actions spending limit stopped, as of
     /// the daemon's last poll.
-    var ciStoppedBranches: Set<String> = []
+    var ciStoppedBranches: Set<GitBranch.Name> = []
     /// Open pull requests of issues awaiting their merge on which the owner
     /// wrote a review or a comment since the issue's last agent started, for
     /// the daemon to queue an agent on.
@@ -261,7 +261,7 @@ struct WorkspaceReport: Sendable {
             let category = TaskCategory.of(run: run, running: running, issue: issue, pullRequest: pullRequest, pending: pending)
 
             return TaskEntry(
-                identifier: issue?.identifier ?? run?.identifier ?? LinearIssue.Identifier(rawValue: id),
+                identifier: issue?.identifier ?? run?.identifier ?? LinearIssue.Identifier(rawValue: id.rawValue),
                 title: issue?.title ?? "",
                 category: category,
                 detail: detail(for: category, run: run, issue: issue, pullRequest: pullRequest, pending: pending, runner: runner),
@@ -649,7 +649,7 @@ struct WorkspaceReport: Sendable {
     /// every transcript, lists every CI run and diffs every open branch.
     func measured(repoPath: String, transcripts: Transcripts) -> WorkspaceReport {
         var report = self
-        var ciTimes: [String: TimeInterval]?
+        var ciTimes: [GitBranch.Name: TimeInterval]?
         if !entries.isEmpty || reviews?.isEmpty == false {
             do {
                 let runs = try WorkflowRun.list(in: repoPath)

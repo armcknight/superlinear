@@ -4,12 +4,12 @@ import Foundation
 /// file so a restarted daemon can find it again: still running, finished while
 /// the daemon was down, or interrupted and in need of resuming.
 struct AgentRun: Codable, Sendable, Equatable {
-    var issueId: String
+    var issueId: LinearIssue.ID
     var identifier: LinearIssue.Identifier
-    var branchName: String
+    var branchName: GitBranch.Name
     /// The Claude session the agent runs in, chosen by the daemon so it can be
     /// resumed by ID. Lowercase, as Claude names its transcripts.
-    var sessionId: String
+    var sessionId: ClaudeSession.ID
     /// The wrapper process running the agent, once launched.
     var pid: Int32?
     /// The kernel's start time for `pid`, so a reused pid is not mistaken for
@@ -81,7 +81,7 @@ struct ReviewRequest: Codable, Sendable, Equatable {
 struct ConflictRequest: Codable, Sendable, Equatable {
     var number: PullRequest.Number
     var url: String
-    var baseBranch: String
+    var baseBranch: GitBranch.Name
     /// The branch and base heads the conflict was found on.
     var attempt: ConflictAttempt
     /// The issue's review baseline from before the run, which the watch
@@ -94,9 +94,9 @@ struct ConflictRequest: Codable, Sendable, Equatable {
 struct CIFailureRequest: Codable, Sendable, Equatable {
     var number: PullRequest.Number
     var url: String
-    var baseBranch: String
+    var baseBranch: GitBranch.Name
     /// The commit the daemon pushed, whose checks failed.
-    var head: String
+    var head: GitCommit.SHA
     /// The issue's review baseline from before the run, which the watch
     /// after it keeps: the run answers no reviews.
     var reviewsHandledThrough: Date?
@@ -107,8 +107,8 @@ struct CIFailureRequest: Codable, Sendable, Equatable {
 /// still with the same heads after it ends, the agent could not resolve them,
 /// and another agent waits until one of the two moves.
 struct ConflictAttempt: Codable, Sendable, Equatable {
-    var head: String
-    var base: String
+    var head: GitCommit.SHA
+    var base: GitCommit.SHA
 }
 
 /// An issue no agent starts on yet: one with open blockers, or one with a
@@ -134,16 +134,16 @@ struct WaitingIssue: Codable, Sendable, Equatable {
 }
 
 struct WorkspaceState: Codable, Sendable {
-    var processedIssueIds: Set<String>
+    var processedIssueIds: Set<LinearIssue.ID>
     var lastPollTimestamp: Date
     /// Runs in flight, keyed by issue ID.
-    var inFlight: [String: AgentRun]
+    var inFlight: [LinearIssue.ID: AgentRun]
     /// Issues whose agents have ended, awaiting their pull requests' merge,
     /// keyed by issue ID.
-    var pendingMerges: [String: PendingMerge]
+    var pendingMerges: [LinearIssue.ID: PendingMerge]
     /// Pull request URLs already linked to each issue in Linear, keyed by
     /// issue ID, so each is linked once.
-    var linkedPullRequests: [String: [String]]
+    var linkedPullRequests: [LinearIssue.ID: [String]]
     /// The last poll, and when the next is due. Absent in state files written
     /// before polls were recorded, and until the first poll ends.
     var poll: PollRecord?
@@ -208,11 +208,11 @@ struct WorkspaceState: Codable, Sendable {
     // comments were answered have no ledgers, ended agents or answers.
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        processedIssueIds = try container.decode(Set<String>.self, forKey: .processedIssueIds)
+        processedIssueIds = try container.decode(Set<LinearIssue.ID>.self, forKey: .processedIssueIds)
         lastPollTimestamp = try container.decode(Date.self, forKey: .lastPollTimestamp)
-        inFlight = try container.decodeIfPresent([String: AgentRun].self, forKey: .inFlight) ?? [:]
-        pendingMerges = try container.decodeIfPresent([String: PendingMerge].self, forKey: .pendingMerges) ?? [:]
-        linkedPullRequests = try container.decodeIfPresent([String: [String]].self, forKey: .linkedPullRequests) ?? [:]
+        inFlight = try container.decodeIfPresent([LinearIssue.ID: AgentRun].self, forKey: .inFlight) ?? [:]
+        pendingMerges = try container.decodeIfPresent([LinearIssue.ID: PendingMerge].self, forKey: .pendingMerges) ?? [:]
+        linkedPullRequests = try container.decodeIfPresent([LinearIssue.ID: [String]].self, forKey: .linkedPullRequests) ?? [:]
         poll = try container.decodeIfPresent(PollRecord.self, forKey: .poll)
         blocked = try container.decodeIfPresent([LinearIssue.ID: WaitingIssue].self, forKey: .blocked) ?? [:]
         needsHuman = try container.decodeIfPresent([LinearIssue.ID: WaitingIssue].self, forKey: .needsHuman) ?? [:]
@@ -344,7 +344,7 @@ struct State: Codable, Sendable {
         workspaces.values.flatMap { $0.inFlight.values.filter(\.isQueued) }
     }
 
-    mutating func markProcessed(_ issueId: String, workspace: String) {
+    mutating func markProcessed(_ issueId: LinearIssue.ID, workspace: String) {
         workspaces[workspace, default: WorkspaceState()].processedIssueIds.insert(issueId)
     }
 
@@ -356,7 +356,7 @@ struct State: Codable, Sendable {
         workspaces[workspace, default: WorkspaceState()].lastPollTimestamp = date
     }
 
-    func isProcessed(_ issueId: String, workspace: String) -> Bool {
+    func isProcessed(_ issueId: LinearIssue.ID, workspace: String) -> Bool {
         workspaces[workspace]?.processedIssueIds.contains(issueId) ?? false
     }
 
@@ -372,7 +372,7 @@ struct State: Codable, Sendable {
     }
 
     /// The merge watch of the issue whose branch is `branch`, if any.
-    func pendingMerge(branch: String, workspace: String) -> PendingMerge? {
+    func pendingMerge(branch: GitBranch.Name, workspace: String) -> PendingMerge? {
         workspaces[workspace]?.pendingMerges.values.first { $0.branchName == branch }
     }
 
@@ -383,7 +383,7 @@ struct State: Codable, Sendable {
     }
 
     /// Records what the issue's pull request is stacked on now.
-    mutating func updateStack(_ stack: StackBase?, issueId: String, workspace: String) {
+    mutating func updateStack(_ stack: StackBase?, issueId: LinearIssue.ID, workspace: String) {
         workspaces[workspace]?.pendingMerges[issueId]?.stack = stack
     }
 
@@ -400,7 +400,7 @@ struct State: Codable, Sendable {
     func handledIssueIds(workspace: String) -> Set<LinearIssue.ID> {
         guard let state = workspaces[workspace] else { return [] }
         let ids = state.processedIssueIds.union(state.inFlight.keys).union(state.pendingMerges.keys)
-        return Set(ids.map(LinearIssue.ID.init(rawValue:)))
+        return ids
     }
 
     /// Records a run, replacing any earlier record for the same issue.
@@ -408,7 +408,7 @@ struct State: Codable, Sendable {
         workspaces[workspace, default: WorkspaceState()].inFlight[run.issueId] = run
     }
 
-    mutating func removeRun(issueId: String, workspace: String) {
+    mutating func removeRun(issueId: LinearIssue.ID, workspace: String) {
         workspaces[workspace]?.inFlight[issueId] = nil
     }
 
@@ -428,21 +428,21 @@ struct State: Codable, Sendable {
         recordRun(run, workspace: workspace)
     }
 
-    mutating func stopAwaitingMerge(issueId: String, workspace: String) {
+    mutating func stopAwaitingMerge(issueId: LinearIssue.ID, workspace: String) {
         workspaces[workspace]?.pendingMerges[issueId] = nil
         // Nothing checks this issue's pull requests any more.
         workspaces[workspace]?.linkedPullRequests[issueId] = nil
     }
 
-    mutating func forgetLinkedPullRequests(issueId: String, workspace: String) {
+    mutating func forgetLinkedPullRequests(issueId: LinearIssue.ID, workspace: String) {
         workspaces[workspace]?.linkedPullRequests[issueId] = nil
     }
 
-    func linkedPullRequests(issueId: String, workspace: String) -> Set<String> {
+    func linkedPullRequests(issueId: LinearIssue.ID, workspace: String) -> Set<String> {
         Set(workspaces[workspace]?.linkedPullRequests[issueId] ?? [])
     }
 
-    mutating func recordLinkedPullRequest(_ url: String, issueId: String, workspace: String) {
+    mutating func recordLinkedPullRequest(_ url: String, issueId: LinearIssue.ID, workspace: String) {
         var urls = workspaces[workspace, default: WorkspaceState()].linkedPullRequests[issueId] ?? []
         guard !urls.contains(url) else { return }
         urls.append(url)

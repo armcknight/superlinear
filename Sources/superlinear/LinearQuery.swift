@@ -559,7 +559,7 @@ extension LinearQuery {
         }
 
         struct WorkflowState: Decodable {
-            let type: String
+            let type: LinearStateType
         }
 
         struct Team: Decodable {
@@ -571,7 +571,7 @@ extension LinearQuery {
         }
 
         struct Node: Decodable {
-            let id: String
+            let id: LinearState.ID
             let position: Double
         }
     }
@@ -617,7 +617,7 @@ extension LinearQuery {
 
         struct Issue: Decodable {
             let id: LinearIssue.ID
-            let identifier: String
+            let identifier: LinearIssue.Identifier
             let url: String?
             let description: String?
             let updatedAt: Date
@@ -652,7 +652,7 @@ extension LinearQuery {
 
         struct Node: Decodable {
             let id: LinearIssue.ID
-            let identifier: String
+            let identifier: LinearIssue.Identifier
             let title: String
             let description: String?
             let url: String?
@@ -836,7 +836,7 @@ extension LinearQuery {
     /// with it.
     struct ProposalIssueNode: Decodable {
         let id: LinearIssue.ID
-        let identifier: String
+        let identifier: LinearIssue.Identifier
         let state: State
         let labels: Nodes<Label>
         let comments: Nodes<Comment>
@@ -857,7 +857,7 @@ extension LinearQuery {
 
         struct RelatedIssue: Decodable {
             let id: LinearIssue.ID
-            let identifier: String
+            let identifier: LinearIssue.Identifier
         }
 
         struct Comment: Decodable {

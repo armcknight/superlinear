@@ -59,7 +59,7 @@ private actor CommentLinear: LinearWriting {
 
     func closeIssue(id: LinearIssue.ID) async throws -> JSONValue { .null }
     func promoteIssue(id: LinearIssue.ID) async throws -> JSONValue { .null }
-    func createRelation(issueId: LinearIssue.ID, relatedIssueId: LinearIssue.ID, type: String) async throws -> JSONValue { .null }
+    func createRelation(issueId: LinearIssue.ID, relatedIssueId: LinearIssue.ID, type: LinearRelationType) async throws -> JSONValue { .null }
     func spec(of target: ProposalTarget) async throws -> SpecText { SpecText(content: "", updatedAt: Date()) }
     func updateSpec(of target: ProposalTarget, content: String) async throws -> JSONValue { .null }
     func postProjectUpdate(projectId: LinearProject.ID, body: String) async throws -> JSONValue { .null }
@@ -106,9 +106,9 @@ private func issue(_ id: LinearIssue.ID, _ state: LinearStateType = .started, _ 
     IssueComments(id: id, identifier: .init(rawValue: id.rawValue.uppercased()), stateType: state, comments: comments)
 }
 
-private func pending(_ id: String, startedAt: Date = at(0)) -> PendingMerge {
+private func pending(_ id: LinearIssue.ID, startedAt: Date = at(0)) -> PendingMerge {
     PendingMerge(
-        issueId: id, identifier: LinearIssue.Identifier(rawValue: id.uppercased()), branchName: "linear/\(id)",
+        issueId: id, identifier: LinearIssue.Identifier(rawValue: id.rawValue.uppercased()), branchName: "linear/\(id)",
         reviewsHandledThrough: startedAt, conflictAttempt: nil, stack: nil)
 }
 
@@ -380,7 +380,7 @@ struct OwnerCommentTests {
 
     private func editable(_ issue: IssueComments, labels: [String]? = nil) -> EditableIssue {
         EditableIssue(
-            id: issue.id, identifier: issue.identifier.rawValue, description: issue.description, updatedAt: at(0),
+            id: issue.id, identifier: issue.identifier, description: issue.description, updatedAt: at(0),
             labels: labels ?? issue.labels.map(\.rawValue), stateType: issue.stateType, teamId: "team")
     }
 
@@ -878,10 +878,10 @@ struct OwnerCommentTests {
     @Test("Started issues whose agent ended without a pull request, and not at the usage limit, are found")
     func endedWithoutPullRequest() {
         let issues = [
-            LinearIssueStatus(id: "a", identifier: "SPL-1", title: "", branchName: "b-a", state: .init(name: "In Progress", type: "started")),
-            LinearIssueStatus(id: "b", identifier: "SPL-2", title: "", branchName: "b-b", state: .init(name: "In Progress", type: "started")),
-            LinearIssueStatus(id: "c", identifier: "SPL-3", title: "", branchName: "b-c", state: .init(name: "In Progress", type: "started")),
-            LinearIssueStatus(id: "d", identifier: "SPL-4", title: "", branchName: "b-d", state: .init(name: "In Progress", type: "started")),
+            LinearIssueStatus(id: "a", identifier: "SPL-1", title: "", branchName: "b-a", state: .init(name: "In Progress", type: .started)),
+            LinearIssueStatus(id: "b", identifier: "SPL-2", title: "", branchName: "b-b", state: .init(name: "In Progress", type: .started)),
+            LinearIssueStatus(id: "c", identifier: "SPL-3", title: "", branchName: "b-c", state: .init(name: "In Progress", type: .started)),
+            LinearIssueStatus(id: "d", identifier: "SPL-4", title: "", branchName: "b-d", state: .init(name: "In Progress", type: .started)),
         ]
         let found = StartedIssueSweep.endedWithoutPullRequest(
             issues: issues, pullRequests: [], processed: ["a", "b", "c"], tracked: ["b"]) { $0 == "SPL-3" }

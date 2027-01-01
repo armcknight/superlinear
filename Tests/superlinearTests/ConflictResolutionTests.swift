@@ -93,15 +93,15 @@ struct ConflictResolutionTests {
 
     @Test("A conflicting pull request says so under Waiting on you, and so does an agent resolving it")
     func rendered() {
-        func pullRequest(_ number: PullRequest.Number, branch: String) -> ReviewablePullRequest {
+        func pullRequest(_ number: PullRequest.Number, branch: GitBranch.Name) -> ReviewablePullRequest {
             ReviewablePullRequest(
                 number: number, url: "https://github.com/o/r/pull/\(number)", title: "PR \(number)",
                 headRefName: branch, isDraft: false, reviewDecision: "", latestReviews: nil, statusCheckRollup: nil,
                 baseRefName: "main", mergeable: "CONFLICTING"
             )
         }
-        func issue(_ id: String) -> LinearIssueStatus {
-            LinearIssueStatus(id: id, identifier: .init(rawValue: id), title: id, branchName: "b", state: .init(name: "In Progress", type: "started"))
+        func issue(_ id: LinearIssue.ID) -> LinearIssueStatus {
+            LinearIssueStatus(id: id, identifier: .init(rawValue: id.rawValue), title: id.rawValue, branchName: "b", state: .init(name: "In Progress", type: .started))
         }
         let report = WorkspaceReport(
             name: "w",
@@ -146,13 +146,13 @@ struct ConflictResolutionTests {
         _ = try git("commit", "--quiet", "--allow-empty", "-m", "one", in: other)
         _ = try git("push", "--quiet", "origin", "HEAD:main", in: other)
         let first = try git("rev-parse", "HEAD", in: other)
-        #expect(await PullRequestListing(repoPath: clone).remoteHead(of: "main") == first)
+        #expect(await PullRequestListing(repoPath: clone).remoteHead(of: "main")?.rawValue == first)
 
         _ = try git("commit", "--quiet", "--allow-empty", "-m", "two", in: other)
         _ = try git("push", "--quiet", "origin", "HEAD:main", in: other)
         let second = try git("rev-parse", "HEAD", in: other)
         let listing = PullRequestListing(repoPath: clone)
-        #expect(await listing.remoteHead(of: "main") == second)
+        #expect(await listing.remoteHead(of: "main")?.rawValue == second)
         #expect(await listing.remoteHead(of: "missing") == nil)
     }
 }

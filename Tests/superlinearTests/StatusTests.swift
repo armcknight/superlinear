@@ -6,14 +6,14 @@ import Testing
 // completed too early hides work that still needs a merge or a Linear update.
 @Suite("Status report")
 struct StatusTests {
-    private func issue(_ id: String, branch: String = "b", stateType: String = "started", stateName: String = "In Progress") -> LinearIssueStatus {
+    private func issue(_ id: LinearIssue.ID, branch: GitBranch.Name = "b", stateType: LinearStateType = .started, stateName: LinearState.Name = "In Progress") -> LinearIssueStatus {
         LinearIssueStatus(
-            id: id, identifier: .init(rawValue: id), title: "Title \(id)", branchName: branch,
+            id: id, identifier: .init(rawValue: id.rawValue), title: "Title \(id)", branchName: branch,
             state: .init(name: stateName, type: stateType)
         )
     }
 
-    private func pullRequest(_ number: PullRequest.Number, branch: String = "b", state: String, draft: Bool = false) -> PullRequest {
+    private func pullRequest(_ number: PullRequest.Number, branch: GitBranch.Name = "b", state: String, draft: Bool = false) -> PullRequest {
         PullRequest(
             number: number, url: "https://github.com/o/r/pull/\(number)",
             state: PullRequest.State(rawValue: state)!, headRefName: branch, isDraft: draft
@@ -75,9 +75,9 @@ struct StatusTests {
     @Test("A merged pull request is complete only once the Linear issue is done")
     func completionNeedsBoth() {
         let merged = pullRequest(1, state: "MERGED")
-        #expect(TaskCategory.of(run: nil, running: false, issue: issue("SL-1", stateType: "completed"), pullRequest: merged, pending: nil) == .completed)
-        #expect(TaskCategory.of(run: nil, running: false, issue: issue("SL-1", stateType: "started"), pullRequest: merged, pending: nil) == .merged)
-        #expect(TaskCategory.of(run: nil, running: false, issue: issue("SL-1", stateType: "canceled"), pullRequest: merged, pending: nil) == .merged)
+        #expect(TaskCategory.of(run: nil, running: false, issue: issue("SL-1", stateType: .completed), pullRequest: merged, pending: nil) == .completed)
+        #expect(TaskCategory.of(run: nil, running: false, issue: issue("SL-1", stateType: .started), pullRequest: merged, pending: nil) == .merged)
+        #expect(TaskCategory.of(run: nil, running: false, issue: issue("SL-1", stateType: .canceled), pullRequest: merged, pending: nil) == .merged)
     }
 
     @Test("Without an open or merged pull request, the Linear state decides")
@@ -85,8 +85,8 @@ struct StatusTests {
         let closedPR = pullRequest(1, state: "CLOSED")
         #expect(TaskCategory.of(run: nil, running: false, issue: issue("SL-1"), pullRequest: nil, pending: nil) == .noPullRequest)
         #expect(TaskCategory.of(run: nil, running: false, issue: issue("SL-1"), pullRequest: closedPR, pending: nil) == .noPullRequest)
-        #expect(TaskCategory.of(run: nil, running: false, issue: issue("SL-1", stateType: "completed"), pullRequest: nil, pending: nil) == .closed)
-        #expect(TaskCategory.of(run: nil, running: false, issue: issue("SL-1", stateType: "canceled"), pullRequest: closedPR, pending: nil) == .closed)
+        #expect(TaskCategory.of(run: nil, running: false, issue: issue("SL-1", stateType: .completed), pullRequest: nil, pending: nil) == .closed)
+        #expect(TaskCategory.of(run: nil, running: false, issue: issue("SL-1", stateType: .canceled), pullRequest: closedPR, pending: nil) == .closed)
     }
 
     // MARK: Pull requests
@@ -128,7 +128,7 @@ struct StatusTests {
 
     // MARK: Entries
 
-    private func state(processed: [String], inFlight: [AgentRun] = []) -> WorkspaceState {
+    private func state(processed: [LinearIssue.ID], inFlight: [AgentRun] = []) -> WorkspaceState {
         var state = WorkspaceState()
         state.processedIssueIds = Set(processed)
         for run in inFlight {
@@ -144,7 +144,7 @@ struct StatusTests {
         let entries = WorkspaceReport.entries(
             state: state(processed: ["SL-10", "SL-2", "SL-3"]),
             issues: [
-                issue("SL-10", branch: "ten", stateType: "completed"),
+                issue("SL-10", branch: "ten", stateType: .completed),
                 issue("SL-2", branch: "two"),
                 issue("SL-3", branch: "three"),
             ],

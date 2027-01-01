@@ -259,7 +259,7 @@ struct PlanningIngest: Sendable, Equatable {
                     $0.identifier == issue.identifier && $0.type == type && ($0.direction == .incoming || !type.isDirected)
                 }
                 if exists { return refuse("the relation \(issue.identifier) \(type.rawValue) \(related.identifier) exists already") }
-                return make(.addRelation(relatedIssueId: related.id, type: type.rawValue), target, nil)
+                return make(.addRelation(relatedIssueId: related.id, type: type), target, nil)
             }
 
         case .createIssue:
