@@ -407,6 +407,29 @@ struct AddedTodoTests {
         #expect(AddedTodos.parse(diff: outer).isEmpty)
     }
 
+    @Test("A line or block comment's marker in a test's fixture diff is not a marker")
+    func fixtureComments() {
+        // The fixture's added and removed lines start with their own `+` or
+        // `-`, before the comment opener.
+        let outer = """
+            diff --git a/Tests/ATests.swift b/Tests/ATests.swift
+            --- a/Tests/ATests.swift
+            +++ b/Tests/ATests.swift
+            @@ -320,1 +320,6 @@
+                     let a = 1
+            +        -    // TODO: old one, removed
+            +        +    // FIXME
+            +        +/* TODO - split this file */
+            +        +# TODO: in a script
+            +    let b = 2 // TODO: a trailing comment is a marker
+            +-- TODO: in SQL
+            """
+        #expect(AddedTodos.parse(diff: outer) == [
+            .init(file: "Tests/ATests.swift", line: 325, marker: .todo, text: "let b = 2 // TODO: a trailing comment is a marker"),
+            .init(file: "Tests/ATests.swift", line: 326, marker: .todo, text: "-- TODO: in SQL"),
+        ])
+    }
+
     @Test("A long title is cut short")
     func longTitle() {
         let todo = AddedTodos.Todo(file: "A.swift", line: 1, marker: .todo, text: "// TODO: " + String(repeating: "x", count: 200))
