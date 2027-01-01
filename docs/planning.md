@@ -54,9 +54,9 @@ When there is one or more, a short headless Claude session, `claude -p` with no 
 
 | The new issue is | What is proposed |
 | --- | --- |
-| The same work as an open issue, and says something that issue does not | An `editIssue` proposal that adds what it says to that issue, under the heading `Also from "<title>"`: to the description of an issue superlinear created, or else to the managed block. |
+| The same work as an open issue, and says something that issue does not | An `editIssue` proposal that adds what it says to that issue, under the heading `Also from "<title>"`: to the description of an issue superlinear created, or else to the managed block. Its files, such as a TestFlight screenshot or crash log, are attached to that issue when the edit is applied. |
 | The same work as an open issue, and adds nothing | Nothing, or, for an issue that follows from another, a `related` relation between that one and the open one. |
-| The same work as a pending proposal not yet in Linear | Nothing new: what it adds goes into that proposal's description. |
+| The same work as a pending proposal not yet in Linear | Nothing new: what it adds goes into that proposal's description, and its files, such as a TestFlight screenshot or crash log, go with that proposal's own, to be attached to the issue it creates. |
 | The same work as a rejected proposal | Nothing. |
 | Maybe the same work as some candidates | The new issue, for review even when `createIssue` is `auto`, with a comment on the proposed issue that links each candidate. |
 | The same work as none | The new issue. |

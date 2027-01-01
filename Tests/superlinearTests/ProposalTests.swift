@@ -10,6 +10,7 @@ private actor FakeLinear: LinearWriting {
     var labels: [String: LinearLabel.ID] = [:]
     var writes: [String] = []
     var failWrites = false
+    var failAttachments = false
 
     init(issues: [EditableIssue] = [], openMatches: [IssueMatch] = []) {
         self.issues = Dictionary(uniqueKeysWithValues: issues.map { ($0.id, $0) })
@@ -17,6 +18,7 @@ private actor FakeLinear: LinearWriting {
     }
 
     func setFailWrites(_ fail: Bool) { failWrites = fail }
+    func setFailAttachments(_ fail: Bool) { failAttachments = fail }
 
     private func written(_ description: String) throws -> JSONValue {
         if failWrites { throw LinearClientError.apiError(["offline"]) }
@@ -73,7 +75,15 @@ private actor FakeLinear: LinearWriting {
     func postProjectUpdate(projectId: LinearProject.ID, body: String) async throws -> JSONValue {
         try written("update \(projectId) \(body)")
     }
+
+    func attachFile(issueId: LinearIssue.ID, attachment: ProposalAttachment) async throws {
+        if failAttachments { throw LinearClientError.apiError(["upload failed"]) }
+        _ = try written("attach \(attachment.title) to \(issueId)")
+    }
 }
+
+private let screenshot = ProposalAttachment(path: "/tmp/shot.png", title: "Screenshot", contentType: "image/png")
+private let crashLog = ProposalAttachment(path: "/tmp/crash.log", title: "Crash log", contentType: "text/plain")
 
 private let source = ProposalSource(kind: .pullRequest, value: "https://github.com/o/r/pull/7")
 private let proposedAt = Date(timeIntervalSince1970: 1_700_000_000)
@@ -95,11 +105,16 @@ private func draft(
     ProposalDraft(payload: payload, target: target, reason: "because", source: source, targetUpdatedAt: updatedAt)
 }
 
-private func newIssue(_ title: String, relatedTo related: LinearIssue.ID? = nil, description: String = "Do it.") -> ProposalDraft {
-    draft(
+private func newIssue(
+    _ title: String, relatedTo related: LinearIssue.ID? = nil, description: String = "Do it.",
+    attachments: [ProposalAttachment]? = nil
+) -> ProposalDraft {
+    var draft = draft(
         .createIssue(teamId: "team", projectId: nil, title: title, description: description, relatedIssueId: related),
         target: .team("team"), updatedAt: nil
     )
+    draft.attachments = attachments
+    return draft
 }
 
 private func engine(
@@ -256,6 +271,32 @@ struct ProposalDuplicateTests {
         #expect(!applyNow)
     }
 
+    @Test("A duplicate's files go with what it adds to the open issue, and are attached to it when the edit is applied")
+    func duplicateKeepsAttachmentsForIssue() async throws {
+        let open = issue("i9", description: "Make it robust.", labels: ["superlinear"])
+        let linear = FakeLinear(issues: [open], openMatches: [match("Make sync robust to network errors")])
+        let (proposal, _) = try stored(await engine(linear, duplicates: StubDuplicates(.duplicate(key: "SPL-9", added: "Back off.")))
+            .screen(newIssue("Retry failed syncs", attachments: [screenshot, crashLog]), existing: []))
+        #expect(proposal.kind == .editIssue)
+        #expect(proposal.attachments == [screenshot, crashLog])
+
+        let result = await engine(linear).apply(proposal)
+        #expect(result.status == .applied)
+        #expect(await linear.writes == ["edit i9", "attach Screenshot to i9", "attach Crash log to i9"])
+    }
+
+    @Test("A failure to attach a file does not undo an applied edit")
+    func attachFailureKeepsEdit() async throws {
+        let linear = FakeLinear(issues: [issue(description: "Old", labels: ["superlinear"])])
+        var proposal = Proposal(draft(.editIssue(oldText: "Old", newText: "New")), trust: .auto)
+        proposal.attachments = [screenshot]
+        await linear.setFailAttachments(true)
+        let result = await engine(linear).apply(proposal)
+        #expect(result.status == .applied)
+        #expect(await linear.issues["i1"]?.description == "New")
+        #expect(result.lastError == nil)
+    }
+
     @Test("What a duplicate adds is merged into the description of an issue superlinear created")
     func duplicateMergedIntoDescription() async throws {
         let open = issue("i9", description: "Make it robust.", labels: ["superlinear"])
@@ -304,6 +345,20 @@ struct ProposalDuplicateTests {
         #expect(merged.payload == .createIssue(
             teamId: "team", projectId: nil, title: "Make sync robust",
             description: "Robust.\n\n### Also from \"Retry failed syncs\"\n\nBack off.", relatedIssueId: nil))
+        #expect(merged.attachments == nil)
+    }
+
+    @Test("A new issue merged into a pending proposal adds its files to the proposal's, once each")
+    func duplicateOfPendingKeepsAttachments() async throws {
+        let earlier = Proposal(newIssue("Make sync robust", attachments: [screenshot]), trust: .review, now: proposedAt)
+        let duplicates = StubDuplicates(.duplicate(key: DuplicateCandidate.Key(rawValue: "proposal-\(earlier.id.rawValue.prefix(8))"), added: "Back off."))
+        let screening = try await engine(FakeLinear(), duplicates: duplicates)
+            .screen(newIssue("Retry failed syncs", attachments: [screenshot, crashLog]), existing: [earlier])
+        guard case .merge(let merged) = screening else {
+            Issue.record("A duplicate of a pending proposal was not merged: \(screening)")
+            return
+        }
+        #expect(merged.attachments == [screenshot, crashLog])
     }
 
     @Test("A proposed issue in Linear is compared as the issue it is, once")
