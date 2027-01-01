@@ -64,7 +64,7 @@ private func loadState() throws -> WorkspaceState {
     try #require(State.decoded(from: Data(stateFile.utf8)).workspaces["w"])
 }
 
-private func pullRequest(_ number: PullRequest.Number, head: String, base: String = "main", draft: Bool = false) -> ReviewablePullRequest {
+private func pullRequest(_ number: PullRequest.Number, head: GitBranch.Name, base: GitBranch.Name = "main", draft: Bool = false) -> ReviewablePullRequest {
     ReviewablePullRequest(
         number: number, url: "https://github.com/o/r/pull/\(number)", title: "PR \(number)", headRefName: head,
         isDraft: draft, reviewDecision: nil, latestReviews: nil, statusCheckRollup: nil, baseRefName: base
@@ -73,8 +73,8 @@ private func pullRequest(_ number: PullRequest.Number, head: String, base: Strin
 
 private func issue(_ identifier: String) -> LinearIssueStatus {
     LinearIssueStatus(
-        id: identifier.lowercased(), identifier: .init(rawValue: identifier), title: "Title", branchName: "b",
-        state: .init(name: "Todo", type: "unstarted"))
+        id: .init(rawValue: identifier.lowercased()), identifier: .init(rawValue: identifier), title: "Title", branchName: "b",
+        state: .init(name: "Todo", type: .unstarted))
 }
 
 @Suite("Status: waiting on you, done autonomously, risks")
@@ -109,7 +109,7 @@ struct StatusReviewTests {
     @Test("A pull request has new feedback when the owner wrote on it since its issue's last agent started")
     func newFeedback() {
         var state = WorkspaceState()
-        for (id, branch, baseline) in [("1", "b-1", 100.0), ("2", "b-2", 100), ("3", "b-3", 300)] {
+        for (id, branch, baseline): (LinearIssue.ID, GitBranch.Name, Double) in [("1", "b-1", 100.0), ("2", "b-2", 100), ("3", "b-3", 300)] {
             state.pendingMerges[id] = PendingMerge(
                 issueId: id, identifier: .init(rawValue: "SPL-\(id)"), branchName: branch,
                 reviewsHandledThrough: Date(timeIntervalSince1970: baseline), conflictAttempt: nil, stack: nil)
@@ -287,7 +287,7 @@ struct StatusReviewTests {
     @Test("Queued runs start oldest first; the Todo order in Linear is the only queue order")
     func queueOrder() {
         func run(_ id: String, queued: TimeInterval, review: Bool = false) -> (String, AgentRun) {
-            var run = AgentRun(issueId: id, identifier: .init(rawValue: id), branchName: id, sessionId: id, queuedAt: now.addingTimeInterval(queued))
+            var run = AgentRun(issueId: .init(rawValue: id), identifier: .init(rawValue: id), branchName: .init(rawValue: id), sessionId: .init(rawValue: id), queuedAt: now.addingTimeInterval(queued))
             if review { run.review = ReviewRequest(number: 1, url: "u") }
             return ("w", run)
         }

@@ -89,7 +89,7 @@ struct Stats: Sendable {
 
         for report in reports {
             let ahead = report.pullRequestStats.filter(\.forkedAheadOfOrigin)
-            let bases = Set(ahead.compactMap(\.base)).sorted().joined(separator: ", ")
+            let bases = Set(ahead.compactMap(\.base)).sorted().map(\.rawValue).joined(separator: ", ")
             guard !ahead.isEmpty else { continue }
             lines.append(
                 "Out of sync: \(ahead.count) of \(report.name)'s pull requests carry unpushed commits from local \(bases)")
@@ -206,9 +206,9 @@ struct Stats: Sendable {
 struct PullRequestStats: Sendable, Equatable {
     let url: String
     let merged: Bool
-    var branch = ""
+    var branch: GitBranch.Name = ""
     /// The branch it would merge into, if known.
-    var base: String? = nil
+    var base: GitBranch.Name? = nil
     var additions: Int? = nil
     var deletions: Int? = nil
     var changedFiles: Int? = nil
@@ -234,7 +234,7 @@ struct PullRequestStats: Sendable, Equatable {
     /// time.
     static func of(
         tasks: [TaskEntry], reviews: [ReviewEntry],
-        measure: (String) -> (usage: AgentUsage?, ciTime: TimeInterval?)
+        measure: (GitBranch.Name) -> (usage: AgentUsage?, ciTime: TimeInterval?)
     ) -> [PullRequestStats] {
         var stats: [PullRequestStats] = tasks.compactMap { task in
             guard let pullRequest = task.pullRequest,

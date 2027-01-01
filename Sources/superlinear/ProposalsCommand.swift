@@ -64,7 +64,7 @@ enum ProposalsCommand {
             "      \(proposal.source.line.replacingOccurrences(of: "Source: ", with: "source: "))",
         ]
         if let post = proposal.post {
-            let place = post.form == .comment ? "a comment on \(post.issueIdentifier ?? post.issueId.rawValue)" : "issue \(post.issueIdentifier ?? post.issueId.rawValue)"
+            let place = post.form == .comment ? "a comment on \(post.issueName)" : "issue \(post.issueName)"
             lines.append("      in Linear: \(place)" + (post.url.map { ", \($0)" } ?? "") + ", since \(StatusTime.rendered(post.postedAt, now: now))")
         }
         if let reason = proposal.rejectionReason { lines.append("      rejected: \(reason)") }

@@ -412,7 +412,7 @@ private actor AttachingLinear: LinearWriting {
     func updateIssueDescription(id: LinearIssue.ID, description: String) async throws -> JSONValue { .null }
     func closeIssue(id: LinearIssue.ID) async throws -> JSONValue { .null }
     func promoteIssue(id: LinearIssue.ID) async throws -> JSONValue { .null }
-    func createRelation(issueId: LinearIssue.ID, relatedIssueId: LinearIssue.ID, type: String) async throws -> JSONValue { .null }
+    func createRelation(issueId: LinearIssue.ID, relatedIssueId: LinearIssue.ID, type: LinearRelationType) async throws -> JSONValue { .null }
     func spec(of target: ProposalTarget) async throws -> SpecText { throw LinearClientError.invalidResponse }
     func updateSpec(of target: ProposalTarget, content: String) async throws -> JSONValue { .null }
     func postProjectUpdate(projectId: LinearProject.ID, body: String) async throws -> JSONValue { .null }
