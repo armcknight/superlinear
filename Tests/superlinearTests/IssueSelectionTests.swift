@@ -12,19 +12,19 @@ struct IssueSelectionTests {
     }
 
     private func issue(
-        _ identifier: LinearIssue.Identifier, created: TimeInterval = 0, stateType: String = "unstarted",
+        _ identifier: LinearIssue.Identifier, created: TimeInterval = 0, stateType: LinearStateType = .unstarted,
         priority: Double? = nil, project: Double? = nil, milestone: Double? = nil, sortOrder: Double? = nil,
-        labels: [String] = [], blockers: [(LinearIssue.Identifier, String)] = []
+        labels: [String] = [], blockers: [(LinearIssue.Identifier, LinearStateType)] = []
     ) -> LinearIssue {
         LinearIssue(
             id: "id-\(identifier)", identifier: identifier, title: "Title \(identifier)", branchName: "b-\(identifier)",
             createdAt: Date(timeIntervalSince1970: created), team: .init(id: "t", key: "SL"),
-            state: .init(name: stateType, type: stateType),
+            state: .init(name: .init(rawValue: stateType.rawValue), type: stateType),
             priority: priority, sortOrder: sortOrder,
             project: project.map { .init(sortOrder: $0) }, projectMilestone: milestone.map { .init(sortOrder: $0) },
             labels: .init(nodes: labels.map { .init(name: $0) }),
             inverseRelations: .init(nodes: blockers.map { identifier, state in
-                .init(type: "blocks", issue: .init(id: "id-\(identifier)", identifier: identifier, state: .init(type: state)))
+                .init(type: .blocks, issue: .init(id: "id-\(identifier)", identifier: identifier, state: .init(type: state)))
             })
         )
     }
@@ -35,12 +35,12 @@ struct IssueSelectionTests {
     func blockedIssueWaitsThenStarts() throws {
         let workspace = try workspace()
         let waiting = IssueSelection.plan(
-            [issue("SL-2", blockers: [("SL-1", "started"), ("SL-0", "completed")])], workspace: workspace, handled: [], stackBases: [:])
+            [issue("SL-2", blockers: [("SL-1", .started), ("SL-0", .completed)])], workspace: workspace, handled: [], stackBases: [:])
         #expect(waiting.start.isEmpty)
         #expect(waiting.blocked["id-SL-2"] == WaitingIssue(identifier: "SL-2", title: "Title SL-2", blockers: ["SL-1"]))
 
         let unblocked = IssueSelection.plan(
-            [issue("SL-2", blockers: [("SL-1", "completed"), ("SL-0", "completed")])], workspace: workspace, handled: [], stackBases: [:])
+            [issue("SL-2", blockers: [("SL-1", .completed), ("SL-0", .completed)])], workspace: workspace, handled: [], stackBases: [:])
         #expect(unblocked.start.map(\.identifier) == ["SL-2"])
         #expect(unblocked.blocked.isEmpty)
     }
@@ -49,17 +49,17 @@ struct IssueSelectionTests {
     func onlyOpenBlocksRelationsBlock() throws {
         var related = issue("SL-3")
         related.inverseRelations = .init(nodes: [
-            .init(type: "related", issue: .init(id: "id-SL-1", identifier: "SL-1", state: .init(type: "started"))),
+            .init(type: .related, issue: .init(id: "id-SL-1", identifier: "SL-1", state: .init(type: .started))),
         ])
         let plan = IssueSelection.plan(
-            [issue("SL-2", blockers: [("SL-1", "canceled")]), related], workspace: try workspace(), handled: [], stackBases: [:])
+            [issue("SL-2", blockers: [("SL-1", .canceled)]), related], workspace: try workspace(), handled: [], stackBases: [:])
         #expect(plan.start.map(\.identifier) == ["SL-2", "SL-3"])
     }
 
     @Test("A blocker marked a duplicate no longer blocks")
     func duplicateBlockerDoesNotBlock() throws {
         let plan = IssueSelection.plan(
-            [issue("SL-2", blockers: [("SL-1", "duplicate")])], workspace: try workspace(), handled: [], stackBases: [:])
+            [issue("SL-2", blockers: [("SL-1", .duplicate)])], workspace: try workspace(), handled: [], stackBases: [:])
         #expect(plan.start.map(\.identifier) == ["SL-2"])
     }
 
@@ -68,7 +68,7 @@ struct IssueSelectionTests {
     @Test("An issue with a human label never starts, even with no blockers, whatever the label's case")
     func humanLabelNeverStarts() throws {
         let plan = IssueSelection.plan(
-            [issue("SL-1", labels: ["Feature", "spike"]), issue("SL-2", labels: ["Needs human"], blockers: [("SL-9", "started")])],
+            [issue("SL-1", labels: ["Feature", "spike"]), issue("SL-2", labels: ["Needs human"], blockers: [("SL-9", .started)])],
             workspace: try workspace(), handled: [], stackBases: [:]
         )
         #expect(plan.start.isEmpty)
@@ -93,7 +93,7 @@ struct IssueSelectionTests {
     @Test("Issues already handled, or no longer in a startable state, neither start nor wait")
     func handledAndMovedIssuesDropOut() throws {
         let plan = IssueSelection.plan(
-            [issue("SL-1", blockers: [("SL-9", "started")]), issue("SL-2", stateType: "started", labels: ["Spike"]),
+            [issue("SL-1", blockers: [("SL-9", .started)]), issue("SL-2", stateType: .started, labels: ["Spike"]),
              issue("SL-3"), issue("SL-3")],
             workspace: try workspace(), handled: ["id-SL-1"], stackBases: [:]
         )
@@ -130,7 +130,7 @@ struct IssueSelectionTests {
 
     @Test("Ready mode starts from the ready states only")
     func readyStates() throws {
-        let issues = [issue("SL-1", stateType: "backlog"), issue("SL-2", stateType: "unstarted")]
+        let issues = [issue("SL-1", stateType: .backlog), issue("SL-2", stateType: .unstarted)]
         let byDefault = IssueSelection.plan(issues, workspace: try workspace(#", "selection": "ready""#), handled: [], stackBases: [:])
         #expect(byDefault.start.map(\.identifier) == ["SL-2"])
         let configured = IssueSelection.plan(

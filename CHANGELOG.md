@@ -27,6 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Only a comment whose first word is `TODO` or `FIXME`, not the word in a string
   such as a test's name, makes a proposal when a pull request merges.
+- A comment in a test's fixture diff, after the fixture line's own `+` or `-`,
+  no longer makes a proposal when a pull request merges.
 - A marker in inline code between backticks, such as a comment that a
   Markdown file quotes, makes no proposal either.
 

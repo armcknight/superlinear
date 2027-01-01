@@ -20,7 +20,7 @@ struct WorktreeCleaner: Sendable {
     struct Worktree: Equatable {
         let path: String
         /// The checked-out branch, or nil when the worktree's HEAD is detached.
-        let branch: String?
+        let branch: GitBranch.Name?
     }
 
     /// The linked worktrees in `git worktree list --porcelain` output, leaving
@@ -29,10 +29,10 @@ struct WorktreeCleaner: Sendable {
         let blocks = porcelain.components(separatedBy: "\n\n").filter { !$0.isEmpty }
         return blocks.dropFirst().compactMap { block in
             var path: String?
-            var branch: String?
+            var branch: GitBranch.Name?
             for line in block.split(separator: "\n") {
                 if line.hasPrefix("worktree ") { path = String(line.dropFirst("worktree ".count)) }
-                if line.hasPrefix("branch refs/heads/") { branch = String(line.dropFirst("branch refs/heads/".count)) }
+                if line.hasPrefix("branch refs/heads/") { branch = GitBranch.Name(rawValue: String(line.dropFirst("branch refs/heads/".count))) }
             }
             return path.map { Worktree(path: $0, branch: branch) }
         }
@@ -40,8 +40,8 @@ struct WorktreeCleaner: Sendable {
 
     /// Cleans the worktree of an agent that has ended. Returns `work`'s
     /// summary line, such as "Freed 2.1 GB for linear/sl-1-x".
-    func cleanAfterAgent(branch: String, repoPath: String) async throws -> String? {
-        try await summary(of: ["work", "clean", branch], in: repoPath)
+    func cleanAfterAgent(branch: GitBranch.Name, repoPath: String) async throws -> String? {
+        try await summary(of: ["work", "clean", branch.rawValue], in: repoPath)
     }
 
     /// The retroactive part of the startup sweep: removes, with `work
@@ -52,7 +52,7 @@ struct WorktreeCleaner: Sendable {
     /// submodules before `work` could remove them. `work finish` itself
     /// refuses a worktree with changes, or with submodule work that would be
     /// lost, and that refusal is returned as an error.
-    func finishMerged(repoPath: String, skip: Set<String>) async -> (removed: [String], errors: [String]) {
+    func finishMerged(repoPath: String, skip: Set<GitBranch.Name>) async -> (removed: [String], errors: [String]) {
         let protected = StaleBranches.protectedBranches(repoPath: repoPath)
         let branches = StaleBranches.localBranches(repoPath: repoPath).filter { !protected.contains($0.name) }
         guard !branches.isEmpty else { return ([], []) }
@@ -81,7 +81,7 @@ struct WorktreeCleaner: Sendable {
                 continue
             }
             do {
-                _ = try await checker.run(["work", "finish", branch.branch], in: repoPath)
+                _ = try await checker.run(["work", "finish", branch.branch.rawValue], in: repoPath)
                 removed.append("Removed \(branch.branch), \(branch.detail())")
             } catch {
                 errors.append("Could not remove merged \(branch.branch): \(error)")
@@ -101,7 +101,7 @@ struct WorktreeCleaner: Sendable {
     /// The startup sweep for one repository. `running` holds the branches of
     /// agents running now, whose worktrees are left alone. Returns `work`'s
     /// summary lines for what was freed.
-    func sweep(repoPath: String, running: Set<String>) async -> (freed: [String], errors: [String]) {
+    func sweep(repoPath: String, running: Set<GitBranch.Name>) async -> (freed: [String], errors: [String]) {
         var freed: [String] = []
         var errors: [String] = []
         let worktrees: [Worktree]
@@ -114,7 +114,7 @@ struct WorktreeCleaner: Sendable {
         for branch in worktrees.compactMap(\.branch) where !running.contains(branch) {
             do {
                 if let line = try await summary(
-                    of: ["work", "clean", branch, "--idle-minutes", "\(Self.idleMinutes)"], in: repoPath
+                    of: ["work", "clean", branch.rawValue, "--idle-minutes", "\(Self.idleMinutes)"], in: repoPath
                 ), line.hasPrefix("Freed") {
                     freed.append(line)
                 }

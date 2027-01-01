@@ -14,7 +14,7 @@ enum StartedIssueSweep {
     }
 
     static func plan(
-        issues: [LinearIssueStatus], pullRequests: [PullRequest], excluding tracked: Set<String>
+        issues: [LinearIssueStatus], pullRequests: [PullRequest], excluding tracked: Set<LinearIssue.ID>
     ) -> [Item] {
         let byBranch = Dictionary(grouping: pullRequests.filter { $0.headRefName != nil }) { $0.headRefName! }
         return issues.compactMap { issue in
@@ -33,7 +33,7 @@ enum StartedIssueSweep {
     ) -> [LinearIssueStatus] {
         let branches = Set(pullRequests.compactMap(\.headRefName))
         return issues.filter { issue in
-            let id = LinearIssue.ID(rawValue: issue.id)
+            let id = issue.id
             return processed.contains(id) && !tracked.contains(id) && !branches.contains(issue.branchName)
                 && stopped(issue.identifier)
         }
@@ -49,7 +49,7 @@ enum StartedIssueSweep {
     ) -> [LinearIssueStatus] {
         let branches = Set(pullRequests.compactMap(\.headRefName))
         return issues.filter { issue in
-            let id = LinearIssue.ID(rawValue: issue.id)
+            let id = issue.id
             return processed.contains(id) && !tracked.contains(id) && !branches.contains(issue.branchName)
                 && !stopped(issue.identifier)
         }
