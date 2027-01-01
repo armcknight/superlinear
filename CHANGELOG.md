@@ -7,10 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
-
-- TODOs and FIXMEs added in test files and test data are no longer proposed as issues, so fixing the TODO scanner no longer makes more TODO issues.
-
 ### Added
 
 - `superlinear dashboard` serves a local web page that shows the agents running now, with a pipeline for each workspace: waiting, queued, agent running, awaiting merge, done.
@@ -31,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- TODOs and FIXMEs added in test files and test data are no longer proposed as issues, so fixing the TODO scanner no longer makes more TODO issues.
 - Only a comment whose first word is `TODO` or `FIXME`, not the word in a string
   such as a test's name, makes a proposal when a pull request merges.
 - A comment in a test's fixture diff, after the fixture line's own `+` or `-`,
