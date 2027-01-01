@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `superlinear dashboard` serves a local web page that shows the agents running now, with a pipeline for each workspace: waiting, queued, agent running, awaiting merge, done.
 - The dashboard has a map at the top with a line of dots for each workspace, one per issue: point at a dot for the issue's details, and click it to go to its card.
+- The dashboard shows icons for what each workspace does without you, such as auto-merge, planning and creating issues, on the map and, with their names, in the workspace's heading.
 - The planning job looks at the proposals that expired without an answer, and proposes again those still right; an expiry also starts a job.
 - Agents can work from the repository's GitHub issues too. With
   `"githubIssues": true` on a workspace, each poll queues the open issues you
