@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   such as a test's name, makes a proposal when a pull request merges.
 - A marker in inline code between backticks, such as a comment that a
   Markdown file quotes, makes no proposal either.
+- A comment opener in a double-quoted string literal makes no proposal either.
 
 ## [4.1.0] 2026-12-31
 

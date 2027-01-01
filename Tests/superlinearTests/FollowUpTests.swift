@@ -392,6 +392,26 @@ struct AddedTodoTests {
         #expect(related == nil)
     }
 
+    @Test("A comment opener in a double-quoted string literal is not a marker")
+    func stringLiteral() {
+        // The markers are interpolated, so that this file's own lines hold
+        // no comment opener before a marker.
+        let (todo, fixme) = ("TODO", "FIXME")
+        let diff = """
+            diff --git a/Tests/ATests.swift b/Tests/ATests.swift
+            --- a/Tests/ATests.swift
+            +++ b/Tests/ATests.swift
+            @@ -1,0 +1,4 @@
+            +.init(file: "CHANGELOG.md", marker: .todo, text: "<!-- \(todo): link the guide -->"),
+            +let s = "a \\" // \(fixme): after an escaped quote"
+            +let t = "# \(todo)" + "-- \(fixme)"
+            +let u = "a" // \(todo): after a string
+            """
+        #expect(AddedTodos.parse(diff: diff) == [
+            .init(file: "Tests/ATests.swift", line: 4, marker: .todo, text: "let u = \"a\" // \(todo): after a string"),
+        ])
+    }
+
     @Test("A block comment's marker in a test's fixture diff is not a marker")
     func fixtureBlockComment() {
         // The diff of a test file that adds a fixture diff: the fixture's
