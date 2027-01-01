@@ -55,7 +55,8 @@ enum PlanCommand {
         say("[\(name)] Gathering commits and issues")
         let run: PlanningRun
         do {
-            run = try await job.prepare(history: history, trigger: .onDemand, linear: linear, now: Date())
+            run = try await job.prepare(
+                history: history, trigger: .onDemand, proposals: state.proposals(workspace: name), linear: linear, now: Date())
         } catch {
             say("[\(name)] Could not start the planning job: \(error)")
             return false

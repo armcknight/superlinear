@@ -396,10 +396,11 @@ struct AddedTodoTests {
     func fixtureBlockComment() {
         // The diff of a test file that adds a fixture diff: the fixture's
         // added line starts with its own `+`, so its `*` does not start the line.
+        // Under Sources, so that the path alone does not skip it.
         let outer = """
-            diff --git a/Tests/ATests.swift b/Tests/ATests.swift
-            --- a/Tests/ATests.swift
-            +++ b/Tests/ATests.swift
+            diff --git a/Sources/Examples.swift b/Sources/Examples.swift
+            --- a/Sources/Examples.swift
+            +++ b/Sources/Examples.swift
             @@ -320,1 +320,2 @@
                      +// Running text that names a TODO is not a marker
             +        + * FIXME: in a block comment
@@ -407,14 +408,44 @@ struct AddedTodoTests {
         #expect(AddedTodos.parse(diff: outer).isEmpty)
     }
 
-    @Test("A line or block comment's marker in a test's fixture diff is not a marker")
-    func fixtureComments() {
-        // The fixture's added and removed lines start with their own `+` or
-        // `-`, before the comment opener.
-        let outer = """
+    @Test("Markers in test files and test data are not work: the file is skipped")
+    func testFiles() {
+        for path in [
+            "Tests/superlinearTests/AddedTodosTests.swift", "Tests/A.swift", "AppUITests/A.swift", "test/a.rb", "spec/a_spec.rb",
+            "src/__tests__/a.js", "fixtures/diff.txt", "pkg/testdata/a.txt", "Sources/ATests.swift", "Sources/ATest.swift",
+            "a_test.go", "test_a.py", "web/a.test.ts", "web/a.spec.tsx", "AppSpec.kt",
+        ] {
+            #expect(AddedTodos.isTest(path), "\(path)")
+        }
+        for path in ["Sources/superlinear/AddedTodos.swift", "Sources/Latest.swift", "contest.py", "README.md", "docs/testing.md", "attest/a.swift"] {
+            #expect(!AddedTodos.isTest(path), "\(path)")
+        }
+        let diff = """
             diff --git a/Tests/ATests.swift b/Tests/ATests.swift
             --- a/Tests/ATests.swift
             +++ b/Tests/ATests.swift
+            @@ -1,1 +1,2 @@
+             let a = 1
+            +    // TODO: a fixture's marker
+            diff --git a/Sources/A.swift b/Sources/A.swift
+            --- a/Sources/A.swift
+            +++ b/Sources/A.swift
+            @@ -1,1 +1,2 @@
+             let a = 1
+            +    // TODO: real work
+            """
+        #expect(AddedTodos.parse(diff: diff).map(\.file) == ["Sources/A.swift"])
+    }
+
+    @Test("A line or block comment's marker in a test's fixture diff is not a marker")
+    func fixtureComments() {
+        // The fixture's added and removed lines start with their own `+` or
+        // `-`, before the comment opener. Under Sources, so that the path
+        // alone does not skip it.
+        let outer = """
+            diff --git a/Sources/Examples.swift b/Sources/Examples.swift
+            --- a/Sources/Examples.swift
+            +++ b/Sources/Examples.swift
             @@ -320,1 +320,6 @@
                      let a = 1
             +        -    // TODO: old one, removed
@@ -425,8 +456,8 @@ struct AddedTodoTests {
             +-- TODO: in SQL
             """
         #expect(AddedTodos.parse(diff: outer) == [
-            .init(file: "Tests/ATests.swift", line: 325, marker: .todo, text: "let b = 2 // TODO: a trailing comment is a marker"),
-            .init(file: "Tests/ATests.swift", line: 326, marker: .todo, text: "-- TODO: in SQL"),
+            .init(file: "Sources/Examples.swift", line: 325, marker: .todo, text: "let b = 2 // TODO: a trailing comment is a marker"),
+            .init(file: "Sources/Examples.swift", line: 326, marker: .todo, text: "-- TODO: in SQL"),
         ])
     }
 

@@ -212,10 +212,10 @@ struct PlanningJob: Sendable {
     /// Gathers the context of the job that follows the workspace's jobs in
     /// `history`, and writes its files, ready to launch.
     func prepare(
-        history: [PlanningRunRecord], trigger: PlanningTrigger, linear: any PlanningReading, now: Date
+        history: [PlanningRunRecord], trigger: PlanningTrigger, proposals: [Proposal] = [], linear: any PlanningReading, now: Date
     ) async throws -> PlanningRun {
         let context = try await PlanningGatherer(workspace: workspace, linear: linear)
-            .gather(history: history, trigger: trigger, now: now)
+            .gather(history: history, trigger: trigger, proposals: proposals, now: now)
         let run = PlanningRun(
             sessionId: ClaudeSession.ID.random(), startedAt: now, worktreePath: context.worktreePath)
         try runner.prepare(context, sessionId: run.sessionId)
