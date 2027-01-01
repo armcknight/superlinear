@@ -135,6 +135,8 @@ The command reads the state file, asks Linear for the state of each issue the da
 
 `superlinear dashboard` serves a web page that shows the agents that work on issues, with a pipeline for each configured workspace, in config order. Open <http://127.0.0.1:7337/>, or pass `--open` to open it in the browser; `--port` sets another port. The command serves the page until you stop it with Control-C. It takes no daemon lock and runs beside the daemon.
 
+<a id="dashboard-map"></a>Under the header, a map shows all work at once: each workspace's name, above a line with a dot for each issue in its pipeline. Marks on the line separate the stages below, in order. A blue dot is an agent or a planning job at work, a yellow triangle needs your attention, a green dot is done, and a hollow dot waits. Point at a dot, or move to it with the Tab key, to see the issue's details; click it to go to the issue's card in the pipeline, or to the workspace's heading for a planning job.
+
 Each pipeline has these stages, and each issue is in one:
 
 | Stage | Issues in it |
@@ -145,7 +147,7 @@ Each pipeline has these stages, and each issue is in one:
 | Awaiting merge | The agent ended, and the daemon watches the issue's pull request. Shows the pull request it is stacked on, if any. |
 | Done in the last 24 hours | The issue was completed after its pull request merged. |
 
-A card shows the issue's title, and its branch while it is queued or an agent works on it, with links to the issue in Linear and to its pull request. A stage with more than three issues shows the first three and a button for the rest. Above the pipelines, "Running now" lists every agent and planning job at work, in all workspaces; the short sessions that answer comments or build the roadmap are not shown. Above that are the number of agents running and the most that may run, the daemon, and the active [pauses](lifecycle.md#limits). A workspace's heading shows when it was last polled, whether that failed, and its [planning job](planning.md#daily-planning) while one runs. "Hide idle workspaces" leaves out those with nothing to show.
+A card shows the issue's title, and its branch while it is queued or an agent works on it, with links to the issue in Linear and to its pull request. A stage with more than three issues shows the first three and a button for the rest. Between the map and the pipelines, "Running now" lists every agent and planning job at work, in all workspaces; the short sessions that answer comments or build the roadmap are not shown. Above the map are the number of agents running and the most that may run, the daemon, and the active [pauses](lifecycle.md#limits). A workspace's heading shows when it was last polled, whether that failed, and its [planning job](planning.md#daily-planning) while one runs. "Hide idle workspaces" leaves out those with nothing to show, in the map too.
 
 The page refreshes every five seconds from the state file, so it is as current as the daemon's last poll and a refresh asks neither Linear nor GitHub for anything. Titles and links to Linear are not in the state file: the command asks Linear for them once per issue, and GitHub for the titles of [GitHub issues](lifecycle.md#github-issues). For review and CI state, see [Status](#status).
 
