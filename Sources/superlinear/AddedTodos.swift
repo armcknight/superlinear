@@ -25,16 +25,25 @@ enum AddedTodos {
     /// with their files and line numbers in the new version. A marker counts
     /// only as the first word of a comment, so the word in a string, or later
     /// in a comment's text, is not one. A marker in inline code, such as
-    /// a comment that Markdown quotes between backticks, is not one either.
+    /// a comment that Markdown quotes between backticks, is not one either,
+    /// nor is one in a Swift file's multi-line string literal, such as a test's
+    /// fixture diff.
     static func parse(diff: String) -> [Todo] {
         let marker = /(?:\/\/+|\/\*+|^\*+|#+|--|<!--)\s*(TODO|FIXME)\b/
         // An issue identifier, such as `SPL-24`: a TODO naming one is tracked.
         let identifier = /\b[A-Z][A-Z0-9]*-[0-9]+\b/
         let codeSpan = /(`+).*?\1/
+        // A one-line Swift string literal, such as a test's expected text.
+        let stringLiteral = /#*"(?:[^"\\]|\\.)*"#*/
+        let lines = diff.split(separator: "\n", omittingEmptySubsequences: false)
         var todos: [Todo] = []
         var file: String?
         var line = 0
-        for raw in diff.split(separator: "\n", omittingEmptySubsequences: false) {
+        // The closing delimiter of the Swift multi-line string literal the
+        // line is in, if any.
+        var closing: String?
+        for (index, raw) in lines.enumerated() {
+            let isSwift = file?.hasSuffix(".swift") == true
             if raw.hasPrefix("+++ ") {
                 let path = raw.dropFirst(4)
                 file = path.hasPrefix("b/") ? String(path.dropFirst(2)) : (path == "/dev/null" ? nil : String(path))
@@ -45,19 +54,56 @@ enum AddedTodos {
                 let start = raw.split(separator: " ").first { $0.hasPrefix("+") }?
                     .dropFirst().split(separator: ",").first
                 line = start.flatMap { Int($0) } ?? 0
-            } else if raw.hasPrefix("+") {
+                closing = isSwift ? closingAtHunkStart(lines[(index + 1)...]) : nil
+            } else if raw.hasPrefix("+") || raw.hasPrefix(" ") {
                 let text = raw.dropFirst().trimmingCharacters(in: .whitespaces)
-                let prose = text.replacing(codeSpan, with: "")
-                if let file, let match = prose.firstMatch(of: marker), let found = Marker(rawValue: String(match.output.1)),
-                   text.firstMatch(of: identifier) == nil {
-                    todos.append(Todo(file: file, line: line, marker: found, text: text))
+                var code = text
+                if isSwift {
+                    if let delimiter = closing {
+                        guard text.hasPrefix(delimiter) else {
+                            line += 1
+                            continue
+                        }
+                        // Code may follow the closing delimiter.
+                        closing = nil
+                        code = String(text.dropFirst(delimiter.count))
+                    } else if let open = text.firstMatch(of: /(#*)"""$/) {
+                        closing = "\"\"\"" + open.output.1
+                    }
+                    code = code.replacing(stringLiteral, with: "")
                 }
-                line += 1
-            } else if raw.hasPrefix(" ") {
+                if raw.hasPrefix("+") {
+                    let prose = code.replacing(codeSpan, with: "")
+                    if let file, let match = prose.firstMatch(of: marker), let found = Marker(rawValue: String(match.output.1)),
+                       text.firstMatch(of: identifier) == nil {
+                        todos.append(Todo(file: file, line: line, marker: found, text: text))
+                    }
+                }
                 line += 1
             }
         }
         return todos
+    }
+
+    /// The closing delimiter of the Swift multi-line string literal a hunk
+    /// starts in, from the lines after its header, or nil when it starts in
+    /// code: the first delimiter in the new version is a closing one, a line
+    /// that starts with `"""`, when it starts in a literal.
+    static func closingAtHunkStart(_ lines: ArraySlice<Substring>) -> String? {
+        for raw in lines {
+            if raw.hasPrefix("@@ ") || raw.hasPrefix("diff ") {
+                return nil
+            }
+            guard raw.hasPrefix("+") || raw.hasPrefix(" ") else { continue }
+            let text = raw.dropFirst().trimmingCharacters(in: .whitespaces)
+            if let close = text.firstMatch(of: /^"""(#*)/) {
+                return "\"\"\"" + close.output.1
+            }
+            if text.firstMatch(of: /"""#*$/) != nil {
+                return nil
+            }
+        }
+        return nil
     }
 
     static let maxTitleLength = 80

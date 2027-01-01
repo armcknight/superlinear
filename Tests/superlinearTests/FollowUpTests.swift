@@ -359,6 +359,44 @@ struct AddedTodoTests {
         #expect(AddedTodos.parse(diff: diff).isEmpty)
     }
 
+    @Test("A marker in a Swift multi-line string literal is not a marker")
+    func stringLiteral() {
+        // A test's fixture diff: the first hunk starts inside the literal,
+        // the second opens one, and code after each literal is read again.
+        let fixture = ##"""
+            diff --git a/Tests/ATests.swift b/Tests/ATests.swift
+            --- a/Tests/ATests.swift
+            +++ b/Tests/ATests.swift
+            @@ -20,3 +20,6 @@ struct ATests {
+                     +// TODO: old fixture line
+            +        +<!-- TODO: link the guide -->
+            +        +    // FIXME: in a fixture
+                     """
+            +    // TODO: after the literal
+                 @Test func a() {}
+            @@ -40,2 +43,7 @@ struct ATests {
+                 let b = 2
+            +    let raw = #"""
+            +        // TODO: in a raw literal
+            +        """# + "x" // FIXME: after the closing delimiter
+            +    let c = """
+            +        # TODO: in a literal
+            +        """
+            diff --git a/docs/a.md b/docs/a.md
+            --- a/docs/a.md
+            +++ b/docs/a.md
+            @@ -1,0 +1,3 @@
+            +```swift
+            +let a = """
+            +<!-- TODO: a Markdown comment -->
+            """##
+        #expect(AddedTodos.parse(diff: fixture) == [
+            .init(file: "Tests/ATests.swift", line: 24, marker: .todo, text: "// TODO: after the literal"),
+            .init(file: "Tests/ATests.swift", line: 46, marker: .fixme, text: "\"\"\"# + \"x\" // FIXME: after the closing delimiter"),
+            .init(file: "docs/a.md", line: 3, marker: .todo, text: "<!-- TODO: a Markdown comment -->"),
+        ])
+    }
+
     @Test("A TODO's words make the title, and the pull request is its source")
     func draft() {
         let todos = AddedTodos.parse(diff: diff)
