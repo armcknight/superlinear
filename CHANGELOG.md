@@ -27,7 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Only a comment whose first word is `TODO` or `FIXME`, not the word in a string
   such as a test's name, makes a proposal when a pull request merges.
-- A pull request state or Linear relation type that GitHub or Linear adds later no longer fails the poll or the planning job. A pull request in such a state counts as open, so its branch is not listed as stale; a relation of such a type is left out of the planning context.
+- A pull request state or Linear relation type that GitHub or Linear adds later no longer fails the poll or the planning job.
 
 ## [4.1.0] 2026-12-31
 
