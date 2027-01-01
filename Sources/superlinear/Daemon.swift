@@ -256,15 +256,16 @@ actor Daemon {
 
     /// Queues a new agent, in the issue's worktree, to act on the owner's
     /// comments on an issue whose last agent ended without a pull request.
-    /// Once it ends, the issue awaits its pull request again.
-    func enqueueCommentAgent(_ comments: CommentTriage.Comments, workspace: WorkspaceConfig) {
+    /// Once it ends, the issue awaits its pull request again. Returns whether
+    /// it queued one.
+    func enqueueCommentAgent(_ comments: CommentTriage.Comments, workspace: WorkspaceConfig) -> Bool {
         let name = workspace.name
         guard let ended = state.workspaces[name]?.endedAgents[comments.issueId],
               state.workspaces[name]?.inFlight[ended.issueId.rawValue] == nil,
               state.workspaces[name]?.pendingMerges[ended.issueId.rawValue] == nil
-        else { return }
+        else { return false }
         let fresh = stillFresh(comments.fresh, key: .init(ended.issueId), workspace: name)
-        guard !fresh.isEmpty else { return }
+        guard !fresh.isEmpty else { return false }
         let run = AgentRun(
             issueId: ended.issueId.rawValue,
             identifier: ended.identifier,
@@ -280,6 +281,7 @@ actor Daemon {
             + "opened no pull request", workspace: name)
         save()
         fillSlots()
+        return true
     }
 
     /// Those of `comments` that the ledger does not have as handled with

@@ -18,8 +18,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   read the issue from GitHub. GitHub issue polls pause with the rest of the
   GitHub work during a rate limit. Their agents' follow-ups, and the TODOs
   their merged pull requests add, are proposed in the workspace's proposal
-  team, as they have no Linear issue. `superlinear status` lists them as
+  team, as they have no Linear issue, and one whose agent ends without a pull
+  request gets no human label. `superlinear status` lists them as
   `GH-<number>`.
+
+## [4.1.0] 2026-12-31
+
+### Added
+
+- An issue whose agent ends without a pull request gets the workspace's first human label, `Needs human` by default, so Linear shows that it waits for you. A new agent from your comment takes the label off.
 
 ## [4.0.1] 2026-12-31
 

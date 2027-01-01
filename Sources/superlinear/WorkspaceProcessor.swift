@@ -102,8 +102,8 @@ struct WorkspaceProcessor: Sendable {
         await daemon.recordCommentWatch(plan, workspace: workspace.name)
         await daemon.recordOwnerCommentsChecked(checkedAt, workspace: workspace.name)
         for line in plan.skipped { await logOnce(line) }
-        for agent in plan.newAgents {
-            await daemon.enqueueCommentAgent(agent, workspace: workspace)
+        for agent in plan.newAgents where await daemon.enqueueCommentAgent(agent, workspace: workspace) {
+            await removeNeedsHuman(from: agent.issueId, client: client)
         }
         if !plan.answers.isEmpty {
             log("Found \(plan.answers.count) comment(s) from the owner on pending proposals")
@@ -468,12 +468,41 @@ struct WorkspaceProcessor: Sendable {
             processed: await daemon.processedIssueIds(workspace: workspace.name),
             tracked: Set(tracked.map(LinearIssue.ID.init(rawValue:))).union(await daemon.endedAgentIds(workspace: workspace.name))
         ) { runner.usageLimitHit(identifier: $0, now: now) != nil }
+        let client = LinearClient(apiKey: workspace.apiKey)
         for issue in ended {
             await daemon.recordEndedAgent(
                 EndedAgent(
                     issueId: LinearIssue.ID(rawValue: issue.id), identifier: issue.identifier, branchName: issue.branchName,
                     startedAt: issue.startedAt),
                 workspace: workspace.name)
+            await addNeedsHuman(to: LinearIssue.ID(rawValue: issue.id), identifier: issue.identifier, client: client)
+        }
+    }
+
+    /// Puts the workspace's first `humanLabels` label on an issue whose agent
+    /// ended without a pull request, so Linear shows that it waits for you.
+    /// A failure is logged; the issue is not labeled again later.
+    private func addNeedsHuman(to issueId: LinearIssue.ID, identifier: LinearIssue.Identifier, client: LinearClient) async {
+        do {
+            let issue = try await client.editableIssue(id: issueId)
+            guard let label = NeedsHumanLabel.toAdd(labels: issue.labels, humanLabels: workspace.humanLabels) else { return }
+            _ = try await client.addLabel(issueId: issueId, labelId: try await client.labelId(named: label, teamId: issue.teamId))
+            log("  Labeled \(identifier) \"\(label)\" in Linear: it waits for you")
+        } catch {
+            log("  Could not label \(identifier) in Linear: \(error)")
+        }
+    }
+
+    /// Takes superlinear's own human label off an issue that a new agent was
+    /// queued for, as it no longer waits for you.
+    private func removeNeedsHuman(from issueId: LinearIssue.ID, client: LinearClient) async {
+        do {
+            let issue = try await client.editableIssue(id: issueId)
+            guard let label = NeedsHumanLabel.toRemove(labels: issue.labels, humanLabels: workspace.humanLabels) else { return }
+            _ = try await client.removeLabel(issueId: issueId, labelId: try await client.labelId(named: label, teamId: issue.teamId))
+            log("  Removed \"\(label)\" from \(issue.identifier) in Linear: a new agent works on it")
+        } catch {
+            log("  Could not remove the human label from issue \(issueId.rawValue) in Linear: \(error)")
         }
     }
 
@@ -645,6 +674,11 @@ struct WorkspaceProcessor: Sendable {
                             issueId: LinearIssue.ID(rawValue: pending.issueId), identifier: pending.identifier,
                             branchName: pending.branchName, startedAt: pending.reviewsHandledThrough),
                         workspace: workspace.name)
+                    // A GitHub issue has no Linear issue to label.
+                    if pending.gitHubIssue == nil {
+                        await addNeedsHuman(
+                            to: LinearIssue.ID(rawValue: pending.issueId), identifier: pending.identifier, client: client)
+                    }
                 }
             }
             await daemon.stopAwaitingMerge(issueId: pending.issueId, workspace: workspace.name)
