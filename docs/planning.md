@@ -40,7 +40,7 @@ The workspace's [`autonomy`](configuration.md#autonomy) config sets what happens
 - **No lost updates.** An edit or a spec change records the text it replaces. Before it applies one, superlinear reads the target again. If that text changed, the proposal is not applied but stays pending, sent back for review with a note, even when its kind is `auto`: it is [asked again in Linear](#standup), against the text as it is now. Only the text the proposal replaces counts, with no whitespace at its ends: a comment, a reaction, a label or an edit to another part of the issue, superlinear's own included, does not send a proposal back. A closure is not applied to an issue that is completed, canceled or a duplicate already, and a promotion only to an issue still in the backlog.
 - **Closed issues stay closed.** An edit, closure or promotion of an issue that is completed, canceled or marked a duplicate is not applied, even when its kind is `auto` or you approved it: it is rejected, with that as the reason. One that waits in Linear is rejected at the next poll, before your reactions are read, so its comment says so and the `superlinear: proposed` label comes off. Relations still apply.
 - **No duplicates.** A change already pending, or rejected before, is not proposed again: the same kind and target, and for a new issue the same title once case and punctuation are set aside, for a relation the same other issue and type. A new issue is also compared with the open issues and proposals by an agent, for the same work in other words: see [Duplicate issues](#duplicate-check).
-- **Proposals expire.** A proposal still pending [`proposalExpiryDays`](configuration.md#proposal-expiry-days) days after it was [put in Linear](#standup) expires: its comment says so, or its issue is canceled with a note. One not yet in Linear does not expire. Applied and expired proposals drop out of the state file 30 days after; rejected ones stay, to keep the change from coming back.
+- **Proposals expire.** A proposal still pending [`proposalExpiryDays`](configuration.md#proposal-expiry-days) days after it was [put in Linear](#standup) expires: its comment says so, or its issue is canceled with a note. One not yet in Linear does not expire. Applied and expired proposals drop out of the state file 30 days after; rejected ones stay, to keep the change from coming back. The next [planning job](#expired-proposals) looks at expired proposals again, and proposes again those still right.
 
 <a id="duplicate-check"></a>
 ### Duplicate issues
@@ -83,7 +83,8 @@ There is no schedule. At a poll, when no job is running for the workspace, a job
 
 - the workspace has had no job yet;
 - the default branch moved since the last job (`git ls-remote`, so the poll fetches nothing); or
-- an issue of the watched teams was completed since the last job ended.
+- an issue of the watched teams was completed since the last job ended; or
+- a proposal [expired](#proposal-rules) without an answer since the last job started.
 
 Jobs for one workspace run one at a time, so several merges during a job make one job after it. A failed job counts as a job: the next one waits for another change.
 
@@ -102,7 +103,8 @@ Its prompt has:
 - the commits since the last job (on the first job, the last 24 hours, at most 100), with their pull requests and the issues they name;
 - the issues completed since the last job;
 - the open issues of the watched teams, with their state, priority, project, milestone, labels, relations and description, and each project's description and milestones;
-- the spec document, when `planning.specDocumentURL` is set.
+- the spec document, when `planning.specDocumentURL` is set;
+- <a id="expired-proposals"></a>the proposals that expired without an answer since the last job that ended without an error started, or on the first job every one the state file keeps: each with its kind, target, reason, source and change, and for a new issue the issue that expiry canceled. The prompt says that they expired because you did not answer, not because you rejected them, and asks the session to propose again, as new proposals, only those still right and needed, changed where the code or the issues moved on. One whose issue is closed, whose work is done, or that an open issue or relation covers is left. Project updates are not among them, as the job does not propose those.
 
 It looks for:
 

@@ -49,6 +49,9 @@ enum PlanningTrigger: Equatable, Sendable, CustomStringConvertible {
     /// Issues were completed since the last job ended, in Linear or by the
     /// daemon after a merge.
     case completedIssues([LinearIssue.Identifier])
+    /// Proposals expired without an answer since the last job, for it to
+    /// look at again.
+    case expiredProposals(Int)
     /// `superlinear plan` asked for it.
     case onDemand
 
@@ -61,6 +64,8 @@ enum PlanningTrigger: Equatable, Sendable, CustomStringConvertible {
             issues.count == 1
                 ? "\(issues[0]) was completed"
                 : "\(issues.dropLast().map(\.rawValue).joined(separator: ", ")) and \(issues[issues.count - 1]) were completed"
+        case .expiredProposals(let count):
+            count == 1 ? "a proposal expired without an answer" : "\(count) proposals expired without an answer"
         case .onDemand: "`superlinear plan` asked for one"
         }
     }
@@ -91,6 +96,20 @@ enum PlanningHistory {
     /// branch moves, or else `since`.
     static func lastHead(_ runs: [PlanningRunRecord]) -> GitCommit.SHA? {
         last(runs)?.head ?? since(runs)
+    }
+
+    /// The expired proposals a job is to look at again: those of a kind it
+    /// makes that expired after the last job that ended without an error
+    /// started, so those a failed job missed come back; on the first job,
+    /// every one the state file keeps. With `anyJob`, after the last job,
+    /// failed or not, which is what makes a job due, so a broken job is not
+    /// started again at every poll.
+    static func expired(_ proposals: [Proposal], runs: [PlanningRunRecord], anyJob: Bool = false) -> [Proposal] {
+        let after = (anyJob ? last(runs) : runs.filter { $0.error == nil }.max { $0.startedAt < $1.startedAt })?.startedAt
+        return proposals
+            .filter { $0.status == .expired && PlanningPrompt.kinds.contains($0.kind) }
+            .filter { proposal in after.map { (proposal.decidedAt ?? proposal.createdAt) > $0 } ?? true }
+            .sorted { ($0.decidedAt ?? $0.createdAt) < ($1.decidedAt ?? $1.createdAt) }
     }
 
     /// `runs` with `record` added and only the newest `retainedRuns` kept.

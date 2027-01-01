@@ -213,6 +213,17 @@ struct PlanningTests {
         #expect(PlanningTrigger.completedIssues(["SPL-9"]).description == "SPL-9 was completed")
         #expect(PlanningTrigger.newCommits(second).description == "the default branch moved to \(second.rawValue.prefix(7))")
 
+        // With nothing else new, a proposal that expired since the last job makes one due.
+        let quiet = record("u", startedAt: now.addingTimeInterval(-200), endedAt: now.addingTimeInterval(-100), head: second)
+        var lapsed = Proposal(
+            ProposalDraft(payload: .closeIssue, target: .issue("issue-1"), reason: "moot", source: ProposalSource(kind: .commitRange, value: "a..b")),
+            trust: .review, now: now.addingTimeInterval(-86_400))
+        lapsed.status = .expired
+        lapsed.decidedAt = now.addingTimeInterval(-50)
+        #expect(try await gatherer.trigger(history: [ran, failed, quiet], proposals: [lapsed]) == .expiredProposals(1))
+        lapsed.decidedAt = now.addingTimeInterval(-250)
+        #expect(try await gatherer.trigger(history: [ran, failed, quiet], proposals: [lapsed]) == nil)
+
         // Without a default branch, the check fails rather than answering.
         let empty = scratch()
         try FileManager.default.createDirectory(at: empty, withIntermediateDirectories: true)
@@ -314,6 +325,77 @@ struct PlanningTests {
     }
 
     // MARK: The prompt and the session
+
+    @Test("Expired proposals count from the last successful job for the context, and from any job for the trigger")
+    func expiredWindow() {
+        let now = Date(timeIntervalSince1970: 1_700_100_000)
+        func expired(_ id: String, at offset: TimeInterval, _ payload: ProposalPayload = .closeIssue) -> Proposal {
+            var proposal = Proposal(
+                ProposalDraft(payload: payload, target: .issue("issue-1", name: "SPL-1"), reason: "moot",
+                    source: ProposalSource(kind: .commitRange, value: "a..b")),
+                trust: .review, id: Proposal.ID(rawValue: id), now: now.addingTimeInterval(-86_400))
+            proposal.status = .expired
+            proposal.decidedAt = now.addingTimeInterval(offset)
+            return proposal
+        }
+        let early = expired("early", at: -3000)
+        let middle = expired("middle", at: -1000)
+        let late = expired("late", at: -100)
+        let update = expired("update", at: -100, .postProjectUpdate(body: "Hi"))
+        var pending = expired("pending", at: -100)
+        pending.status = .pending
+        let all = [late, pending, update, middle, early]
+
+        #expect(PlanningHistory.expired(all, runs: []).map(\.id) == ["early", "middle", "late"])
+        let ran = record("s", startedAt: now.addingTimeInterval(-2000), endedAt: now.addingTimeInterval(-1900), head: nil)
+        let failed = record("t", startedAt: now.addingTimeInterval(-500), endedAt: now.addingTimeInterval(-400), head: nil, error: "boom")
+        // A failed job's window comes back to the next job...
+        #expect(PlanningHistory.expired(all, runs: [ran, failed]).map(\.id) == ["middle", "late"])
+        // ...but only what expired after it makes a job due.
+        #expect(PlanningHistory.expired(all, runs: [ran, failed], anyJob: true).map(\.id) == ["late"])
+        #expect(PlanningTrigger.expiredProposals(1).description == "a proposal expired without an answer")
+        #expect(PlanningTrigger.expiredProposals(3).description == "3 proposals expired without an answer")
+    }
+
+    @Test("The prompt lists the expired proposals with their change, to propose again only when still right")
+    func expiredPrompt() {
+        let source = ProposalSource(kind: .pullRequest, value: "https://github.com/o/r/pull/7")
+        func expired(_ payload: ProposalPayload, target: ProposalTarget, issue: String? = nil) -> Proposal {
+            var proposal = Proposal(
+                ProposalDraft(payload: payload, target: target, reason: "because", source: source), trust: .review, now: updated)
+            proposal.status = .expired
+            proposal.decidedAt = updated
+            if let issue { proposal.post = ProposalPost(form: .triageIssue, issueId: "x", issueIdentifier: LinearIssue.Identifier(rawValue: issue), url: nil, postedAt: updated) }
+            return proposal
+        }
+        let created = PlanningExpiredProposal(
+            expired(.createIssue(teamId: team.id, projectId: nil, title: "Add retries", description: "Do it.", relatedIssueId: "issue-2"),
+                target: .team(team.id), issue: "SPL-40"),
+            issues: issues, teams: [team])
+        #expect(created.target == "team SPL")
+        #expect(created.canceledIssue == "SPL-40")
+        #expect(created.change == "Title: Add retries\nRelated issue: SPL-2\nDescription:\nDo it.")
+        let relation = PlanningExpiredProposal(
+            expired(.addRelation(relatedIssueId: "gone", type: .blocks), target: .issue("issue-1", name: "SPL-1")),
+            issues: issues, teams: [team])
+        #expect(relation.target == "SPL-1")
+        #expect(relation.change == "Relation: blocks gone (not open)")
+        let edit = PlanningExpiredProposal(
+            expired(.editIssue(oldText: "Old", newText: "New"), target: .issue("issue-3", name: "SPL-3")), issues: issues, teams: [team])
+        #expect(edit.change == "New text:\nNew")
+
+        var withExpired = context()
+        #expect(!PlanningPrompt.render(withExpired, outputPath: "/o").contains("expired without an answer"))
+        withExpired.expiredProposals = [created, relation]
+        let text = PlanningPrompt.render(withExpired, outputPath: "/o")
+        #expect(text.contains("## Proposals that expired without an answer"))
+        #expect(text.contains("not because the owner rejected them"))
+        #expect(text.contains("### createIssue → team SPL (expired 2023-11-14T22:13:20Z)\n\nReason: because\nSource: https://github.com/o/r/pull/7\nCanceled issue: SPL-40"))
+        #expect(text.contains("### addRelation → SPL-1"))
+        // A context written before expired proposals decodes as none.
+        let old = try? JSONDecoder().decode(PlanningContext.self, from: Data(#"{"workspace": "w"}"#.utf8))
+        #expect(old == nil || old?.expiredProposals == nil)
+    }
 
     @Test("The prompt gives the commits, issues, projects and spec, and where to write")
     func prompt() {
