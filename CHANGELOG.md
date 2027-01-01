@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- An issue whose agent ends without a pull request gets the workspace's first human label, `Needs human` by default, so Linear shows that it waits for you. A new agent from your comment takes the label off.
+
 ## [4.0.1] 2026-12-31
 
 ### Fixed
