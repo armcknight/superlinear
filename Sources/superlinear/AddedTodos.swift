@@ -26,6 +26,7 @@ enum AddedTodos {
     /// only as the first word of a comment, so the word in a string, or later
     /// in a comment's text, is not one. A marker in inline code, such as
     /// a comment that Markdown quotes between backticks, is not one either.
+    /// Test files are skipped: see `isTest`.
     static func parse(diff: String) -> [Todo] {
         let marker = /(?:\/\/+|\/\*+|^\*+|#+|--|<!--)\s*(TODO|FIXME)\b/
         // An issue identifier, such as `SPL-24`: a TODO naming one is tracked.
@@ -48,7 +49,7 @@ enum AddedTodos {
             } else if raw.hasPrefix("+") {
                 let text = raw.dropFirst().trimmingCharacters(in: .whitespaces)
                 let prose = text.replacing(codeSpan, with: "")
-                if let file, let match = prose.firstMatch(of: marker), let found = Marker(rawValue: String(match.output.1)),
+                if let file, !isTest(file), let match = prose.firstMatch(of: marker), let found = Marker(rawValue: String(match.output.1)),
                    text.firstMatch(of: identifier) == nil {
                     todos.append(Todo(file: file, line: line, marker: found, text: text))
                 }
@@ -58,6 +59,30 @@ enum AddedTodos {
             }
         }
         return todos
+    }
+
+    /// The directories whose files are tests or their data, in any case.
+    static let testDirectories: Set<String> = [
+        "test", "tests", "spec", "specs", "__tests__", "__mocks__", "fixture", "fixtures", "testdata",
+    ]
+
+    /// Whether `path` is a test file or test data, whose markers are
+    /// fixtures, such as a diff a test parses, and not work: a file under a
+    /// test directory, or one whose directory ends in `Tests`, such as
+    /// `Tests/superlinearTests/`, or one named as a test, such as
+    /// `ATests.swift`, `a_test.go`, `test_a.py`, `a.test.ts` or `a_spec.rb`.
+    static func isTest(_ path: String) -> Bool {
+        let components = path.split(separator: "/").map(String.init)
+        guard let name = components.last else { return false }
+        if components.dropLast().contains(where: { testDirectories.contains($0.lowercased()) || $0.lowercased().hasSuffix("tests") }) {
+            return true
+        }
+        let stem = name.split(separator: ".").first.map(String.init) ?? name
+        let lower = name.lowercased()
+        return ["Tests", "Test", "Spec"].contains { stem.hasSuffix($0) }
+            || ["_test", "-test", "_spec"].contains { stem.lowercased().hasSuffix($0) }
+            || stem.lowercased().hasPrefix("test_")
+            || lower.contains(".test.") || lower.contains(".spec.")
     }
 
     static let maxTitleLength = 80

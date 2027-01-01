@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- TODOs and FIXMEs added in test files and test data are no longer proposed as issues, so fixing the TODO scanner no longer makes more TODO issues.
+
 ### Added
 
 - The planning job looks at the proposals that expired without an answer, and proposes again those still right; an expiry also starts a job.

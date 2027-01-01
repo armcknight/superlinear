@@ -396,15 +396,45 @@ struct AddedTodoTests {
     func fixtureBlockComment() {
         // The diff of a test file that adds a fixture diff: the fixture's
         // added line starts with its own `+`, so its `*` does not start the line.
+        // Under Sources, so that the path alone does not skip it.
         let outer = """
-            diff --git a/Tests/ATests.swift b/Tests/ATests.swift
-            --- a/Tests/ATests.swift
-            +++ b/Tests/ATests.swift
+            diff --git a/Sources/Examples.swift b/Sources/Examples.swift
+            --- a/Sources/Examples.swift
+            +++ b/Sources/Examples.swift
             @@ -320,1 +320,2 @@
                      +// Running text that names a TODO is not a marker
             +        + * FIXME: in a block comment
             """
         #expect(AddedTodos.parse(diff: outer).isEmpty)
+    }
+
+    @Test("Markers in test files and test data are not work: the file is skipped")
+    func testFiles() {
+        for path in [
+            "Tests/superlinearTests/AddedTodosTests.swift", "Tests/A.swift", "AppUITests/A.swift", "test/a.rb", "spec/a_spec.rb",
+            "src/__tests__/a.js", "fixtures/diff.txt", "pkg/testdata/a.txt", "Sources/ATests.swift", "Sources/ATest.swift",
+            "a_test.go", "test_a.py", "web/a.test.ts", "web/a.spec.tsx", "AppSpec.kt",
+        ] {
+            #expect(AddedTodos.isTest(path), "\(path)")
+        }
+        for path in ["Sources/superlinear/AddedTodos.swift", "Sources/Latest.swift", "contest.py", "README.md", "docs/testing.md", "attest/a.swift"] {
+            #expect(!AddedTodos.isTest(path), "\(path)")
+        }
+        let diff = """
+            diff --git a/Tests/ATests.swift b/Tests/ATests.swift
+            --- a/Tests/ATests.swift
+            +++ b/Tests/ATests.swift
+            @@ -1,1 +1,2 @@
+             let a = 1
+            +    // TODO: a fixture's marker
+            diff --git a/Sources/A.swift b/Sources/A.swift
+            --- a/Sources/A.swift
+            +++ b/Sources/A.swift
+            @@ -1,1 +1,2 @@
+             let a = 1
+            +    // TODO: real work
+            """
+        #expect(AddedTodos.parse(diff: diff).map(\.file) == ["Sources/A.swift"])
     }
 
     @Test("A long title is cut short")
