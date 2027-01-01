@@ -177,7 +177,7 @@ enum ProposalAttachments {
     /// in the warnings, and returns a warning for each that could not be
     /// attached.
     static func attach(
-        _ attachments: [ProposalAttachment]?, toIssue id: LinearIssue.ID, name: String, linear: any LinearWriting
+        _ attachments: [ProposalAttachment]?, toIssue id: LinearIssue.ID, name: LinearIssue.Identifier, linear: any LinearWriting
     ) async -> [String] {
         var warnings: [String] = []
         for attachment in attachments ?? [] {
