@@ -323,6 +323,14 @@ struct AddedTodoTests {
         +@Test("A TODO in a string is not a marker")
         +// Running text that names a TODO is not a marker
         + * FIXME: in a block comment
+        diff --git a/CHANGELOG.md b/CHANGELOG.md
+        --- a/CHANGELOG.md
+        +++ b/CHANGELOG.md
+        @@ -8,0 +9,4 @@
+        +- Only a comment whose first word is `TODO` or `FIXME`, not the word in a string
+        +- Write ``// TODO`` or `# FIXME` comments, in inline code
+        +<!-- TODO: link the guide -->
+        +See `code` then // FIXME: after a code span
         """
 
     @Test("Added lines with a marker are found at their new line numbers")
@@ -332,7 +340,23 @@ struct AddedTodoTests {
             .init(file: "Sources/A.swift", line: 15, marker: .fixme, text: "// FIXME"),
             .init(file: "Sources/B.swift", line: 2, marker: .todo, text: "/* TODO - split this file */"),
             .init(file: "Sources/B.swift", line: 5, marker: .fixme, text: "* FIXME: in a block comment"),
+            .init(file: "CHANGELOG.md", line: 11, marker: .todo, text: "<!-- TODO: link the guide -->"),
+            .init(file: "CHANGELOG.md", line: 12, marker: .fixme, text: "See `code` then // FIXME: after a code span"),
         ])
+    }
+
+    // SPL-56: the scan read the marker pattern in AddedTodos.swift as a new marker.
+    @Test("A pattern that names the markers is not a marker")
+    func markerPattern() {
+        let diff = #"""
+            diff --git a/Sources/A.swift b/Sources/A.swift
+            --- a/Sources/A.swift
+            +++ b/Sources/A.swift
+            @@ -1,1 +1,2 @@
+             let a = 1
+            +    let marker = /(?:\/\/+|\/\*+|^\*+|#+|--|<!--)\s*(TODO|FIXME)\b/
+            """#
+        #expect(AddedTodos.parse(diff: diff).isEmpty)
     }
 
     @Test("A TODO's words make the title, and the pull request is its source")
