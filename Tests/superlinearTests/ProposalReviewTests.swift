@@ -99,7 +99,7 @@ private actor FakeLinear: LinearWriting {
     ) async throws -> CreatedIssue {
         created += 1
         let id = LinearIssue.ID(rawValue: "new-\(created)")
-        let identifier = "NEW-\(created)"
+        let identifier: LinearIssue.Identifier = "NEW-\(created)"
         let type: LinearStateType = switch stateId {
         case "s-triage": .triage
         case "s-backlog": .backlog
@@ -139,7 +139,7 @@ private actor FakeLinear: LinearWriting {
         return written("move \(id) to \(type.rawValue)")
     }
 
-    func createRelation(issueId: LinearIssue.ID, relatedIssueId: LinearIssue.ID, type: String) async throws -> JSONValue {
+    func createRelation(issueId: LinearIssue.ID, relatedIssueId: LinearIssue.ID, type: LinearRelationType) async throws -> JSONValue {
         written("relate \(issueId) \(type) \(relatedIssueId)")
     }
 
@@ -200,7 +200,7 @@ private let proposedLabel = ProposalEngine.proposedLabel
 
 private func issue(_ id: String, description: String = "", labels: [String] = [], state: LinearStateType = .unstarted) -> EditableIssue {
     EditableIssue(
-        id: LinearIssue.ID(rawValue: id), identifier: id.uppercased(), description: description, updatedAt: proposedAt,
+        id: LinearIssue.ID(rawValue: id), identifier: .init(rawValue: id.uppercased()), description: description, updatedAt: proposedAt,
         labels: labels, stateType: state, teamId: "team")
 }
 
@@ -279,7 +279,7 @@ struct ProposalFormTests {
         let linear = FakeLinear(issues: [issue("i1", description: "Mine"), issue("i2")])
         let payloads: [ProposalPayload] = [
             .editIssue(oldText: "Old plan", newText: "New plan"), .closeIssue,
-            .addRelation(relatedIssueId: "i2", type: "blocks"), .promoteIssue,
+            .addRelation(relatedIssueId: "i2", type: .blocks), .promoteIssue,
         ]
         var bodies: [String] = []
         for (index, payload) in payloads.enumerated() {
@@ -476,7 +476,7 @@ struct ProposalAnswerTests {
         }
         // A relation on a closed issue still fits.
         let linear = FakeLinear(issues: [issue("i1")])
-        let related = try await poster(linear).post(proposal(.addRelation(relatedIssueId: "i2", type: "related")), now: now).proposal
+        let related = try await poster(linear).post(proposal(.addRelation(relatedIssueId: "i2", type: .related)), now: now).proposal
         await linear.react("👍", by: "owner", on: related.post!.commentId!)
         await linear.move("i1", to: .completed)
         #expect(try await answer(related, linear: linear) == .approve)

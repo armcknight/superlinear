@@ -15,7 +15,7 @@ struct SpendingLimitTests {
     }
 
     private func run(
-        _ id: WorkflowRun.ID, branch: String = "feature", workflow: String = "ci", status: WorkflowRun.Status = .completed,
+        _ id: WorkflowRun.ID, branch: GitBranch.Name = "feature", workflow: String = "ci", status: WorkflowRun.Status = .completed,
         conclusion: WorkflowRun.Conclusion? = .failure, minutesAgo: Double = 0, attempt: Int = 1
     ) -> WorkflowRunSummary {
         WorkflowRunSummary(
@@ -63,7 +63,7 @@ struct SpendingLimitTests {
         #expect(runs == [
             run(7, branch: "b", status: .inProgress, conclusion: nil, minutesAgo: 60, attempt: 2),
             WorkflowRunSummary(
-                databaseId: 8, headBranch: "b", workflowName: nil, status: .unknown, conclusion: nil,
+                databaseId: 8, headBranch: "b", workflowName: nil, status: nil, conclusion: nil,
                 createdAt: now.addingTimeInterval(-3600), attempt: nil),
         ])
     }
@@ -141,7 +141,7 @@ struct SpendingLimitTests {
 
     @Test("A pull request stopped by the limit shows CI not started, not CI failing")
     func checkState() {
-        func pullRequest(_ branch: String, conclusion: String) -> ReviewablePullRequest {
+        func pullRequest(_ branch: GitBranch.Name, conclusion: String) -> ReviewablePullRequest {
             ReviewablePullRequest(
                 number: 1, url: "u", title: "t", headRefName: branch, isDraft: false, reviewDecision: nil,
                 latestReviews: nil, statusCheckRollup: [.init(status: "COMPLETED", conclusion: conclusion)])

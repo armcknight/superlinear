@@ -416,8 +416,8 @@ struct AgentRunner: Sendable {
             "work", "start", "--headless",
             "--prompt-file", promptFile,
             "--log-file", logFile,
-            session, run.sessionId,
-            run.branchName,
+            session, run.sessionId.rawValue,
+            run.branchName.rawValue,
         ]
     }
 
@@ -631,7 +631,7 @@ struct AgentRunner: Sendable {
     /// The newest Claude session started in `worktree`: Claude keeps each
     /// directory's transcripts in a project directory named after its path,
     /// with every character but ASCII letters and digits made a hyphen.
-    func latestClaudeSession(inWorktree worktree: String) -> String? {
+    func latestClaudeSession(inWorktree worktree: String) -> ClaudeSession.ID? {
         let configDirectory = environment["CLAUDE_CONFIG_DIR"] ?? "\(home)/.claude"
         let project = "\(configDirectory)/projects/\(Self.claudeProjectName(worktree))"
         let fm = FileManager.default
@@ -641,14 +641,14 @@ struct AgentRunner: Sendable {
             else { return nil }
             return (String(name.dropLast(".jsonl".count)), modified)
         }
-        return transcripts.max { $0.1 < $1.1 }?.0
+        return transcripts.max { $0.1 < $1.1 }.map { ClaudeSession.ID(rawValue: $0.0) }
     }
 
     static func claudeProjectName(_ path: String) -> String {
         String(path.map { $0.isASCII && ($0.isLetter || $0.isNumber) ? $0 : "-" })
     }
 
-    func claudeSessionExists(_ sessionId: String) -> Bool {
+    func claudeSessionExists(_ sessionId: ClaudeSession.ID) -> Bool {
         let configDirectory = environment["CLAUDE_CONFIG_DIR"] ?? "\(home)/.claude"
         let projects = "\(configDirectory)/projects"
         let fm = FileManager.default

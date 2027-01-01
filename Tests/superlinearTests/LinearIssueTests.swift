@@ -81,7 +81,7 @@ struct LinearIssueTests {
         }
         """)
 
-        #expect(issue.state?.type == "unstarted")
+        #expect(issue.state?.type == .unstarted)
         #expect(issue.priority == 2)
         #expect(issue.project?.sortOrder == 7)
         #expect(issue.projectMilestone == nil)

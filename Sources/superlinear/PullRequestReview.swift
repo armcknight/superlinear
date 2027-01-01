@@ -6,7 +6,7 @@ struct ReviewablePullRequest: Codable, Sendable, Equatable {
     let number: PullRequest.Number
     let url: String
     let title: String
-    let headRefName: String
+    let headRefName: GitBranch.Name
     let isDraft: Bool
     /// `REVIEW_REQUIRED`, `CHANGES_REQUESTED` or `APPROVED`; empty where the
     /// repository requires no review.
@@ -16,7 +16,7 @@ struct ReviewablePullRequest: Codable, Sendable, Equatable {
     var additions: Int? = nil
     var deletions: Int? = nil
     var changedFiles: Int? = nil
-    var baseRefName: String? = nil
+    var baseRefName: GitBranch.Name? = nil
     /// `MERGEABLE`, `CONFLICTING` or `UNKNOWN`.
     var mergeable: String? = nil
     /// Every review, with its author and time, and the comments in the
@@ -72,7 +72,7 @@ struct ReviewablePullRequest: Codable, Sendable, Equatable {
 
     /// `checkState`, with failing checks on a branch whose CI the spending
     /// limit stopped told apart from real failures.
-    func checkState(stoppedBranches: Set<String>) -> CheckState {
+    func checkState(stoppedBranches: Set<GitBranch.Name>) -> CheckState {
         let state = checkState
         return state == .failing && stoppedBranches.contains(headRefName) ? .notStarted : state
     }
@@ -104,7 +104,7 @@ struct ReviewablePullRequest: Codable, Sendable, Equatable {
             let identifier = LinearIssue.Identifier(rawValue: "\(key.uppercased())-\(number)")
             if !identifiers.contains(identifier) { identifiers.append(identifier) }
         }
-        for match in headRefName.matches(of: /(?i)(?:^|[^a-z0-9])([a-z][a-z0-9]*)-(\d+)(?![0-9])/) {
+        for match in headRefName.rawValue.matches(of: /(?i)(?:^|[^a-z0-9])([a-z][a-z0-9]*)-(\d+)(?![0-9])/) {
             add(match.output.1, match.output.2)
         }
         for match in title.matches(of: /(?:^|[^A-Za-z0-9])([A-Z][A-Z0-9]*)-(\d+)(?![0-9])/) {

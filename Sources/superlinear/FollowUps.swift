@@ -117,7 +117,7 @@ enum FollowUpFile {
     }
 
     /// The worktree of `branch` in the repository at `repoPath`, if it has one.
-    static func worktree(branch: String, repoPath: String) -> String? {
+    static func worktree(branch: GitBranch.Name, repoPath: String) -> String? {
         guard let porcelain = Git.run(["worktree", "list", "--porcelain"], in: repoPath) else { return nil }
         return WorktreeCleaner.linkedWorktrees(porcelain + "\n").first { $0.branch == branch }?.path
     }

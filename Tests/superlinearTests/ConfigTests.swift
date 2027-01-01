@@ -142,10 +142,12 @@ struct ConfigTests {
         }
     }
 
-    @Test("Linear's duplicate state type decodes, and one Linear adds later is unknown")
-    func stateTypesDecode() throws {
-        let types = try JSONDecoder().decode([LinearStateType].self, from: Data(#"["duplicate", "archived", "started"]"#.utf8))
-        #expect(types == [.duplicate, .unknown, .started])
+    @Test("Linear's duplicate state type decodes in a ready state")
+    func duplicateReadyStateDecodes() throws {
+        let workspace = try #require(try decode("""
+        {"workspaces": [{"name": "w", "apiKey": "k", "repoPath": "~/r", "readyStates": ["duplicate", "started"]}]}
+        """).workspaces.first)
+        #expect(workspace.readyStates == [.duplicate, .started])
     }
 
     @Test("A ready state that Linear does not have is an error, though decoding it elsewhere is not")

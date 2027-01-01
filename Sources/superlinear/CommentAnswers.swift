@@ -246,7 +246,7 @@ enum CommentAnswerPrompt {
         var own: LinearIssue.Identifier?
         if case .proposal(let proposal, _) = question.subject {
             text += "\n" + describe(proposal)
-            own = proposal.post?.issueIdentifier.map { LinearIssue.Identifier(rawValue: $0) }
+            own = proposal.post?.issueIdentifier
         }
         if case .issue(let issue, _) = question.subject { own = issue.identifier }
         var seen: Set<LinearIssue.Identifier> = []
@@ -341,7 +341,7 @@ enum CommentAnswerPrompt {
 
     /// The issue a comment is on, as the owner sees it in Linear.
     static func describe(_ issue: IssueComments) -> String {
-        var lines = ["- \(issue.identifier): \(issue.title)", "  - State: \(issue.stateName?.rawValue ?? issue.stateType.rawValue)"]
+        var lines = ["- \(issue.identifier): \(issue.title)", "  - State: \(issue.stateName?.rawValue ?? issue.stateType?.rawValue ?? "unknown")"]
         if let url = issue.url { lines.append("  - Link: \(url)") }
         if !issue.labels.isEmpty { lines.append("  - Labels: " + issue.labels.map(\.rawValue).joined(separator: ", ")) }
         let description = issue.description.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -352,7 +352,7 @@ enum CommentAnswerPrompt {
     /// The proposal as the owner sees it in Linear, and where it came from.
     static func describe(_ proposal: Proposal) -> String {
         var lines = ["- Kind: \(proposal.kind.rawValue)", "- What: superlinear proposes to \(ProposalForm.action(proposal, related: nil))"]
-        if let post = proposal.post { lines.append("- In Linear: \(post.issueIdentifier ?? post.issueId.rawValue)" + (post.url.map { ", \($0)" } ?? "")) }
+        if let post = proposal.post { lines.append("- In Linear: \(post.issueName)" + (post.url.map { ", \($0)" } ?? "")) }
         lines.append("- Reason: \(proposal.reason)")
         lines.append("- \(proposal.source.line)")
         if let note = proposal.reviewNote { lines.append("- Note: \(note)") }

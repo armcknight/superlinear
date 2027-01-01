@@ -214,7 +214,7 @@ struct RoadmapBuilder: Sendable {
         }
         say("Gathering the issues, proposals and pull requests of \(names.joined(separator: ", "))")
         let context = await RoadmapGatherer.gather(workspaces: workspaces, state: state, now: Date())
-        let sessionId = ClaudeSession.ID(rawValue: UUID().uuidString.lowercased())
+        let sessionId = ClaudeSession.ID.random()
         do {
             try runner.prepare(context, sessionId: sessionId)
         } catch {
