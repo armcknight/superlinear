@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- An approved edit or spec change is no longer asked again each time because superlinear's own comments and labels made the issue newer in Linear: only a change to the text it replaces sends it back.
+
 ## [4.0.0] 2026-12-19
 
 ### Changed

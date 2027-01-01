@@ -482,29 +482,39 @@ struct ProposalApplyTests {
         #expect(await linear.issues["i1"]?.description == "New")
     }
 
-    @Test("An issue that changed after the proposal is not overwritten, but goes back for review")
+    @Test("An issue whose description changed after the proposal is not overwritten, but goes back for review")
     func changedIssue() async throws {
-        let linear = FakeLinear(issues: [issue(description: "Edited by hand", updatedAt: proposedAt.addingTimeInterval(60))])
-        for payload in [ProposalPayload.editIssue(oldText: "", newText: "Note"), .closeIssue, .promoteIssue] {
-            let result = await engine(linear).apply(Proposal(draft(payload), trust: .auto))
-            #expect(result.status == .pending)
-            #expect(result.trust == .review)
-            #expect(result.reviewNote?.contains("changed in Linear") == true)
-            // Reviewed again against the issue as it is now.
-            #expect(result.targetUpdatedAt == proposedAt.addingTimeInterval(60))
-        }
+        let edited = proposedAt.addingTimeInterval(60)
+        let linear = FakeLinear(issues: [issue(description: "Edited by hand", labels: ["superlinear"], updatedAt: edited)])
+        let result = await engine(linear).apply(Proposal(draft(.editIssue(oldText: "Old", newText: "Note")), trust: .auto))
+        #expect(result.status == .pending)
+        #expect(result.trust == .review)
+        #expect(result.reviewNote?.contains("changed in Linear") == true)
+        // Reviewed again against the issue as it is now.
+        #expect(result.payload == .editIssue(oldText: "Edited by hand", newText: "Note"))
+        #expect(result.targetUpdatedAt == edited)
         #expect(await linear.writes.isEmpty)
         #expect(await linear.issues["i1"]?.description == "Edited by hand")
     }
 
-    @Test("Linear's milliseconds, which the state file drops, do not count as a change")
-    func subsecondUpdate() async throws {
-        let linear = FakeLinear(issues: [issue(updatedAt: proposedAt.addingTimeInterval(0.7))])
-        let result = await engine(linear).apply(Proposal(draft(.closeIssue), trust: .review))
+    @Test("A newer updatedAt alone, as from a comment, a reaction or a label, does not count as a change")
+    func updatedOnly() async throws {
+        let later = proposedAt.addingTimeInterval(3600)
+        for payload in [ProposalPayload.editIssue(oldText: "Old", newText: "New"), .closeIssue, .promoteIssue] {
+            let linear = FakeLinear(issues: [issue(description: "Old", labels: ["superlinear"], updatedAt: later)])
+            let result = await engine(linear).apply(Proposal(draft(payload), trust: .review))
+            #expect(result.status == .applied)
+        }
+    }
+
+    @Test("Whitespace at the ends of the description does not count as a change")
+    func trailingWhitespace() async throws {
+        let linear = FakeLinear(issues: [issue(description: "Old\n", labels: ["superlinear"])])
+        let result = await engine(linear).apply(Proposal(draft(.editIssue(oldText: "Old", newText: "New")), trust: .review))
         #expect(result.status == .applied)
     }
 
-    @Test("Without a proposed time, text that differs from the proposal's old text counts as a change")
+    @Test("Without a proposed time, text that differs from the proposal's old text counts as a change too")
     func changedText() async throws {
         let linear = FakeLinear(issues: [issue(description: "Old", labels: ["superlinear"])])
         let result = await engine(linear).apply(Proposal(
@@ -576,20 +586,22 @@ struct ProposalApplyTests {
         #expect(await linear.writes == ["promote i1"])
     }
 
-    @Test("A spec change waits for review when the document changed since")
+    @Test("A spec change waits for review when the document's text changed since, and not for a newer updatedAt alone")
     func specChange() async throws {
         let linear = FakeLinear()
-        await linear.setSpec(SpecText(content: "Spec", updatedAt: proposedAt.addingTimeInterval(3600)), id: "d1")
+        let later = proposedAt.addingTimeInterval(3600)
+        await linear.setSpec(SpecText(content: "Spec, edited", updatedAt: later), id: "d1")
         let target = ProposalTarget.document("d1", name: "Plan")
         let stale = await engine(linear).apply(Proposal(
             draft(.changeSpec(oldText: "Spec", newText: "Spec v2"), target: target), trust: .review
         ))
         #expect(stale.status == .pending)
         #expect(stale.reviewNote == "Plan changed in Linear after this was proposed")
+        #expect(stale.payload == .changeSpec(oldText: "Spec, edited", newText: "Spec v2"))
 
+        await linear.setSpec(SpecText(content: "Spec", updatedAt: later), id: "d1")
         let current = await engine(linear).apply(Proposal(
-            draft(.changeSpec(oldText: "Spec", newText: "Spec v2"), target: target, updatedAt: proposedAt.addingTimeInterval(3600)),
-            trust: .review
+            draft(.changeSpec(oldText: "Spec", newText: "Spec v2"), target: target), trust: .review
         ))
         #expect(current.status == .applied)
     }

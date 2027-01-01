@@ -235,9 +235,9 @@ struct ProposalDraft: Sendable, Equatable {
     var target: ProposalTarget
     var reason: String
     var source: ProposalSource
-    /// The target's `updatedAt` when the change was worked out. Should the
-    /// target change after it, the proposal is not applied, but waits for
-    /// review again.
+    /// The target's `updatedAt` when the change was worked out, for the
+    /// record. Whether the target changed since is decided by its text, not
+    /// by this time: see `ProposalEngine.apply`.
     var targetUpdatedAt: Date?
 }
 
@@ -287,6 +287,8 @@ struct Proposal: Codable, Sendable, Equatable, Identifiable {
     /// The trust level when it was made, or `review` once a change in
     /// Linear sent it back for review.
     var trust: TrustLevel
+    /// The target's `updatedAt` when it was made, or when a change in Linear
+    /// last sent it back for review, for the record.
     var targetUpdatedAt: Date?
     /// When it was applied, rejected or expired.
     var decidedAt: Date?

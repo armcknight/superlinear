@@ -529,9 +529,10 @@ struct ProposalAnswerTests {
         let posted = try await poster(linear).post(proposal(.editIssue(oldText: "", newText: "Note")), now: now).proposal
         let first = posted.post!.commentId!
         await linear.react("👍", by: "owner", on: first)
-        // The owner edited the issue after the proposal was made.
+        // The owner edited the text the proposal replaces after it was made.
         let edited = Date(timeIntervalSince1970: 1_800_000_500)
-        _ = try await linear.updateIssueDescription(id: "i1", description: "Mine, edited")
+        let byHand = "Mine\n\n<!-- superlinear -->\nBy hand\n<!-- /superlinear -->"
+        _ = try await linear.updateIssueDescription(id: "i1", description: byHand)
         await linear.touch("i1", at: edited)
 
         #expect(try await answer(posted, linear: linear) == .approve)
@@ -539,7 +540,8 @@ struct ProposalAnswerTests {
         #expect(result.status == .pending)
         #expect(result.reviewNote == "I1 changed in Linear after this was proposed")
         #expect(result.targetUpdatedAt == edited)
-        #expect(await linear.issues["i1"]?.description == "Mine, edited")
+        #expect(result.payload == .editIssue(oldText: "By hand", newText: "Note"))
+        #expect(await linear.issues["i1"]?.description == byHand)
 
         let asked = try await poster(linear).settle(result, othersPending: false, now: now)
         let second = try #require(asked.post?.commentId)
@@ -551,6 +553,9 @@ struct ProposalAnswerTests {
         #expect(await linear.issues["i1"]?.labels == [proposedLabel])
         // The old reaction does not count; a new one applies it to the issue as it is now.
         #expect(try await answer(asked, linear: linear) == .none)
+        // Asking again, a comment or a label makes the issue newer in Linear,
+        // but does not change the text the proposal replaces.
+        await linear.touch("i1", at: edited.addingTimeInterval(600))
         await linear.react("👍", by: "owner", on: second)
         #expect(try await answer(asked, linear: linear) == .approve)
         let applied = await engine(linear).apply(asked, now: now)
