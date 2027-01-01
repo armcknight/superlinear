@@ -527,6 +527,7 @@ enum LinearQuery: CaseIterable, Sendable {
           branchName
           state { name type }
           startedAt
+          url
         }
         pageInfo { hasNextPage endCursor }
     """

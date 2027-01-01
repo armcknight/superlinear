@@ -16,6 +16,7 @@ enum Command: Equatable {
     case plan(configPath: String?, workspace: String?)
     /// `workspaces` nil for every configured workspace.
     case roadmap(configPath: String?, workspaces: [String]?, json: Bool)
+    case dashboard(configPath: String?, port: UInt16, open: Bool)
     case version
     case help
     case invalid(String)
@@ -140,6 +141,31 @@ enum Command: Equatable {
                 }
             }
             return .roadmap(configPath: configPath, workspaces: workspaces, json: json)
+        case "dashboard":
+            rest = rest.dropFirst()
+            var configPath: String?
+            var port = DashboardCommand.defaultPort
+            var open = false
+            while let argument = rest.first {
+                rest = rest.dropFirst()
+                switch argument {
+                case "--open":
+                    open = true
+                case "--config":
+                    guard let path = rest.first else { return .invalid("--config needs a path") }
+                    configPath = path
+                    rest = rest.dropFirst()
+                case "--port":
+                    guard let value = rest.first.flatMap({ UInt16($0) }), value > 0 else {
+                        return .invalid("--port needs a number from 1 to 65535")
+                    }
+                    port = value
+                    rest = rest.dropFirst()
+                default:
+                    return .invalid("unknown option for dashboard: \(argument)")
+                }
+            }
+            return .dashboard(configPath: configPath, port: port, open: open)
         default:
             break
         }

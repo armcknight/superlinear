@@ -38,6 +38,7 @@ superlinear stats [--config <path>]
 superlinear proposals [--workspace <name>] [--config <path>]
 superlinear plan [--workspace <name>] [--config <path>]
 superlinear roadmap [--workspace <names>] [--json] [--config <path>]
+superlinear dashboard [--port <number>] [--open] [--config <path>]
 superlinear resume
 ```
 
@@ -128,6 +129,27 @@ Tokens are input, cache writes included, plus output; cache reads, much cheaper,
 A task is completed only when both its pull request is merged and its Linear issue is done. With Linear's GitHub integration installed for the repository, Linear moves the issue to done when the pull request merges, by default. Without it, the daemon marks the issue done itself on a later poll.
 
 The command reads the state file, asks Linear for the state of each issue the daemon processed and of each issue an open pull request names, and runs `gh pr list` in each repository for the pull requests, their reviews, conversation comments, checks and sizes, `gh api user` for the user whose reviews and comments agents answer, `gh run list` for the CI runs, and `gh api rate_limit` for the rate limit. Where a repository requires no review, the review state comes from the latest reviews: an approval or a change request, or else not reviewed. It needs `gh` signed in. Issues archived in Linear drop out of the list. If Linear or GitHub is out of reach, it prints a warning and shows only the agents in flight.
+
+<a id="dashboard"></a>
+## Dashboard
+
+`superlinear dashboard` serves a web page that shows the agents that work on issues, with a pipeline for each configured workspace, in config order. Open <http://127.0.0.1:7337/>, or pass `--open` to open it in the browser; `--port` sets another port. The command serves the page until you stop it with Control-C. It takes no daemon lock and runs beside the daemon.
+
+Each pipeline has these stages, and each issue is in one:
+
+| Stage | Issues in it |
+| --- | --- |
+| Waiting | Blocked by other issues, with the blockers; with a [human label](configuration.md#human-labels); whose last agent [ended without a pull request](lifecycle.md#no-pull-request); or whose pull request is [stacked](lifecycle.md#stacks) on one closed without a merge. |
+| Queued | Waiting for a free agent slot, in the order they start, or for the [Claude usage limit](lifecycle.md#claude-usage-limit) to reset; or interrupted, until the daemon next starts. |
+| Agent running | An agent works now: on the issue, on a review, on conflicts, on failed CI or on your comments. Shows for how long. |
+| Awaiting merge | The agent ended, and the daemon watches the issue's pull request. Shows the pull request it is stacked on, if any. |
+| Done in the last 24 hours | The issue was completed after its pull request merged. |
+
+A card shows the issue's title, and its branch while it is queued or an agent works on it, with links to the issue in Linear and to its pull request. A stage with more than three issues shows the first three and a button for the rest. Above the pipelines, "Running now" lists every agent and planning job at work, in all workspaces; the short sessions that answer comments or build the roadmap are not shown. Above that are the number of agents running and the most that may run, the daemon, and the active [pauses](lifecycle.md#limits). A workspace's heading shows when it was last polled, whether that failed, and its [planning job](planning.md#daily-planning) while one runs. "Hide idle workspaces" leaves out those with nothing to show.
+
+The page refreshes every five seconds from the state file, so it is as current as the daemon's last poll and a refresh asks neither Linear nor GitHub for anything. Titles and links to Linear are not in the state file: the command asks Linear for them once per issue, and GitHub for the titles of [GitHub issues](lifecycle.md#github-issues). For review and CI state, see [Status](#status).
+
+The server listens on `127.0.0.1` only, answers only requests addressed to `127.0.0.1` or `localhost`, and changes nothing. It has no password, so any user or program on the Mac can read the page, issue titles included; it never sends the API keys. The page's data is JSON at `/api/dashboard`; its format may change.
 
 <a id="make-targets"></a>
 ## Make targets

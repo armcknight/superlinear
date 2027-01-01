@@ -30,7 +30,7 @@ The details are in [the superlinear guide](docs/index.md):
 - [Bootstrap](docs/bootstrap.md): components, manifests, secrets, Needs human steps, `bootstrap --check`.
 - [Builds](docs/builds.md): CI, staging and TestFlight builds, build numbers, the release rule, TestFlight feedback.
 - [Configuration](docs/configuration.md): every config key, and the files superlinear reads and writes.
-- [Operations](docs/operations.md): installing and running the daemon, `superlinear status` and `stats`, make targets, releases.
+- [Operations](docs/operations.md): installing and running the daemon, `superlinear status`, `stats` and `dashboard`, make targets, releases.
 
 Projects that superlinear works on link to the guide from their READMEs. Link to a section by its stable anchor, listed in [Anchors](docs/anchors.md).
 
@@ -91,10 +91,11 @@ superlinear stats [--config <path>]
 superlinear proposals [--workspace <name>] [--config <path>]
 superlinear plan [--workspace <name>] [--config <path>]
 superlinear roadmap [--workspace <names>] [--json] [--config <path>]
+superlinear dashboard [--port <number>] [--open] [--config <path>]
 superlinear resume
 ```
 
-With no subcommand it runs the daemon in the foreground. See [Usage](docs/operations.md#usage), [Status](docs/operations.md#status), [Stats](docs/operations.md#stats), [The audit log](docs/planning.md#audit-log) for `proposals`, [The planning job](docs/planning.md#daily-planning) for `plan`, [The roadmap](docs/planning.md#roadmap) for `roadmap`, and [Usage and spending limits](docs/lifecycle.md#limits) for `resume`.
+With no subcommand it runs the daemon in the foreground. See [Usage](docs/operations.md#usage), [Status](docs/operations.md#status), [Stats](docs/operations.md#stats), [The audit log](docs/planning.md#audit-log) for `proposals`, [The planning job](docs/planning.md#daily-planning) for `plan`, [The roadmap](docs/planning.md#roadmap) for `roadmap`, [Dashboard](docs/operations.md#dashboard) for `dashboard`, and [Usage and spending limits](docs/lifecycle.md#limits) for `resume`.
 
 ## Security
 
