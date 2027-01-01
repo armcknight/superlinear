@@ -244,7 +244,8 @@ struct ProposalDraft: Sendable, Equatable {
     /// by this time: see `ProposalEngine.apply`.
     var targetUpdatedAt: Date?
     /// Files to attach to the issue a new issue's proposal creates, such as
-    /// a TestFlight screenshot.
+    /// a TestFlight screenshot, or to the issue an edit adds a repeated new
+    /// issue's text to.
     var attachments: [ProposalAttachment]? = nil
 }
 
@@ -320,7 +321,8 @@ struct Proposal: Codable, Sendable, Equatable, Identifiable {
     /// For a new issue, the open issues and proposals that may be the same
     /// work, listed for the owner on the proposed issue.
     var possibleDuplicates: [PossibleDuplicate]?
-    /// Files to attach to the issue it creates, for a new issue.
+    /// Files to attach to the issue it creates, for a new issue, or to the
+    /// issue it edits, for an edit that adds a repeated new issue's text.
     var attachments: [ProposalAttachment]?
 
     /// Whether it waits for the owner's answer in Linear.

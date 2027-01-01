@@ -162,20 +162,38 @@ enum ProposalError: Error, CustomStringConvertible {
     }
 }
 
-/// The files a proposal attaches to the issue it creates.
+/// The files a proposal attaches to the issue it creates, or to the issue it
+/// edits with what a repeated new issue adds.
 enum ProposalAttachments {
     /// Attaches each of `attachments` to `issue`, and returns a warning for
     /// each that could not be attached.
     static func attach(_ attachments: [ProposalAttachment]?, to issue: CreatedIssue, linear: any LinearWriting) async -> [String] {
+        await attach(attachments, toIssue: issue.id, name: issue.identifier, linear: linear)
+    }
+
+    /// Attaches each of `attachments` to the issue with `id`, called `name`
+    /// in the warnings, and returns a warning for each that could not be
+    /// attached.
+    static func attach(
+        _ attachments: [ProposalAttachment]?, toIssue id: LinearIssue.ID, name: String, linear: any LinearWriting
+    ) async -> [String] {
         var warnings: [String] = []
         for attachment in attachments ?? [] {
             do {
-                try await linear.attachFile(issueId: issue.id, attachment: attachment)
+                try await linear.attachFile(issueId: id, attachment: attachment)
             } catch {
-                warnings.append("Could not attach \(attachment.title) to \(issue.identifier): \(error)")
+                warnings.append("Could not attach \(attachment.title) to \(name): \(error)")
             }
         }
         return warnings
+    }
+
+    /// `earlier` with each of `added` it does not have yet, or nil when it
+    /// has none.
+    static func merging(_ added: [ProposalAttachment]?, into earlier: [ProposalAttachment]?) -> [ProposalAttachment]? {
+        var all = earlier ?? []
+        for attachment in added ?? [] where !all.contains(attachment) { all.append(attachment) }
+        return all.isEmpty ? nil : all
     }
 }
 
@@ -295,6 +313,8 @@ struct ProposalEngine: Sendable {
             earlier.payload = .createIssue(
                 teamId: teamId, projectId: projectId, title: earlierTitle,
                 description: IssueMerge.appending(section, to: description), relatedIssueId: related)
+            // A repeated report's screenshots and crash log go with its text.
+            earlier.attachments = ProposalAttachments.merging(draft.attachments, into: earlier.attachments)
             return .screening(.merge(earlier))
         case .issue(let match):
             if !added.isEmpty {
@@ -305,7 +325,8 @@ struct ProposalEngine: Sendable {
                         target: .issue(issue.id, name: issue.identifier),
                         reason: "\(match.identifier) is the same work as the proposed issue \"\(title)\", which adds to it. \(draft.reason)",
                         source: draft.source,
-                        targetUpdatedAt: issue.updatedAt
+                        targetUpdatedAt: issue.updatedAt,
+                        attachments: draft.attachments
                     ))
                 }
             }
@@ -428,7 +449,13 @@ struct ProposalEngine: Sendable {
                     payload: .editIssue(oldText: current, newText: newText))
             }
             let description = issue.createdBySuperlinear ? newText : ManagedBlock.replacing(in: issue.description, with: newText)
-            return .applied(try await linear.updateIssueDescription(id: issue.id, description: description))
+            let response = try await linear.updateIssueDescription(id: issue.id, description: description)
+            // The text is there: a failure here must not write it again.
+            for warning in await ProposalAttachments.attach(
+                proposal.attachments, toIssue: issue.id, name: issue.identifier, linear: linear) {
+                print("[\(workspace)] \(warning)")
+            }
+            return .applied(response)
 
         case .closeIssue:
             let issue = try await issue(target, for: proposal)
