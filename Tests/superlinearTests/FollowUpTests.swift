@@ -345,6 +345,20 @@ struct AddedTodoTests {
         ])
     }
 
+    // SPL-56: the scan read the marker pattern in AddedTodos.swift as a new marker.
+    @Test("A pattern that names the markers is not a marker")
+    func markerPattern() {
+        let diff = #"""
+            diff --git a/Sources/A.swift b/Sources/A.swift
+            --- a/Sources/A.swift
+            +++ b/Sources/A.swift
+            @@ -1,1 +1,2 @@
+             let a = 1
+            +    let marker = /(?:\/\/+|\/\*+|^\*+|#+|--|<!--)\s*(TODO|FIXME)\b/
+            """#
+        #expect(AddedTodos.parse(diff: diff).isEmpty)
+    }
+
     @Test("A TODO's words make the title, and the pull request is its source")
     func draft() {
         let todos = AddedTodos.parse(diff: diff)
