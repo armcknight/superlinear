@@ -60,6 +60,28 @@ enum DashboardPage {
         .card .small { font-size: 12px; color: var(--ink-2); }
         button { font: inherit; font-size: 13px; color: var(--ink); background: none; border: 1px solid var(--line);
           border-radius: 4px; padding: 4px 8px; margin-top: 8px; cursor: pointer; }
+        #map { display: flex; flex-wrap: wrap; gap: 12px 28px; margin: 16px 0 24px; }
+        #map h2 { font-size: 13px; }
+        .track { display: flex; flex-wrap: wrap; }
+        /* Each part draws its piece of the line, so a track that wraps keeps it. */
+        .track > * { height: 20px; background: linear-gradient(var(--line), var(--line)) center / 100% 2px no-repeat; }
+        .track .gap { width: 12px; }
+        .track .gap::before { content: ""; display: block; width: 2px; height: 8px; margin: 6px auto; background: var(--line); }
+        .dot { width: 18px; margin: 0; padding: 0; border: 0; border-radius: 4px; display: grid; place-items: center; }
+        .dot::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--plane);
+          border: 2px solid var(--ink-2); }
+        .dot.active::before { background: var(--active); border-color: var(--active); }
+        .dot.good::before { background: var(--good); border-color: var(--good); }
+        .dot.warning::before { width: 12px; height: 11px; border: 0; border-radius: 0; background: var(--warning);
+          clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+        .dot:hover::before, .dot:focus-visible::before { transform: scale(1.4); }
+        #tip { position: fixed; z-index: 1; width: max-content; max-width: min(320px, calc(100vw - 16px)); pointer-events: none;
+          background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px;
+          box-shadow: 0 4px 16px rgb(0 0 0 / 0.2); }
+        #tip .card { border: 0; padding: 0; }
+        .card:focus, .heading:focus { outline: 2px solid var(--active); outline-offset: 2px; border-radius: 4px; }
+        /* A refresh replaces the page's parts, which makes the browser's own anchoring jump. */
+        html { overflow-anchor: none; }
         </style>
         </head>
         <body>
@@ -72,9 +94,11 @@ enum DashboardPage {
         <div id="error" role="alert"></div>
         <div id="notices"></div>
         <main>
+          <nav id="map" aria-label="Map of all work"></nav>
           <section id="running" aria-label="Agents running now"></section>
           <div id="pipelines"><p class="meta">Loading…</p></div>
         </main>
+        <div id="tip" aria-hidden="true" hidden></div>
         <script>
         "use strict";
         const STAGES = [["waiting", "Waiting"], ["queued", "Queued"], ["running", "Agent running"],
@@ -82,7 +106,7 @@ enum DashboardPage {
         const LIMIT = 3, REFRESH = 5000;
         const byId = id => document.getElementById(id);
         const expanded = new Set();
-        let latest = null, shown = "";
+        let latest = null, shown = "", tipKey = null;
 
         function el(tag, className, ...children) {
           const node = document.createElement(tag);
@@ -128,13 +152,67 @@ enum DashboardPage {
             item.since ? el("div", "small", item.stage === "done" ? time(item.since, "", " ago") : time(item.since, "For ", "")) : null,
             item.branch && active ? el("div", "small", item.branch) : null);
         }
+        const byKey = key => [...document.querySelectorAll("[data-key]")].find(node => node.dataset.key === key);
+        const cardKey = (pipeline, item) => JSON.stringify([pipeline.name, "card", item.identifier]);
+        const headingKey = pipeline => JSON.stringify([pipeline.name, "heading"]);
+        function pipelineCard(pipeline, item) {
+          const node = card(item);
+          node.dataset.key = cardKey(pipeline, item); node.tabIndex = -1;
+          return node;
+        }
+        function hideTip() { tipKey = null; byId("tip").hidden = true; }
+        // A dot of the map. `details` makes what shows while it is pointed at.
+        function dot(key, tone, label, details, go) {
+          const node = el("button", `dot ${tone}`);
+          node.dataset.key = `dot ${key}`;
+          node.setAttribute("aria-label", label);
+          node.showTip = () => {
+            const tip = byId("tip"), at = node.getBoundingClientRect();
+            tipKey = node.dataset.key;
+            tip.replaceChildren(...details());
+            tick();
+            tip.hidden = false;
+            const below = at.bottom + 4, { width, height } = tip.getBoundingClientRect();
+            tip.style.left = `${Math.max(8, Math.min(at.left, document.documentElement.clientWidth - width - 8))}px`;
+            tip.style.top = `${below + height > innerHeight ? Math.max(8, at.top - height - 4) : below}px`;
+          };
+          node.onpointerenter = node.onfocus = node.showTip;
+          node.onpointerleave = node.onblur = hideTip;
+          node.onclick = () => {
+            go();
+            const target = byKey(key);
+            target.scrollIntoView({ block: "center", inline: "nearest" });
+            target.focus({ preventScroll: true });
+            hideTip();
+          };
+          return node;
+        }
+        function track(pipeline) {
+          const parts = STAGES.map(([key, name]) => {
+            const cards = pipeline.cards.filter(item => item.stage === key);
+            const dots = cards.map((item, index) => dot(cardKey(pipeline, item), item.tone,
+              [item.identifier, item.title, name, item.status === name ? null : item.status, item.detail].filter(Boolean).join(", "),
+              () => [el("div", "small meta", `${pipeline.name} · ${name}`), el("ul", "", card(item))],
+              () => {
+                if (index < LIMIT) return;
+                expanded.add(JSON.stringify([pipeline.name, key]));
+                render();
+              }));
+            if (key === "running" && pipeline.planningSince) dots.push(dot(headingKey(pipeline), "active", "Planning job running",
+              () => [el("div", "small meta", pipeline.name), el("div", "", "Planning job"),
+                el("div", "small", time(pipeline.planningSince, "For ", ""))], () => {}));
+            return dots;
+          });
+          return el("section", "", el("h2", "", pipeline.name),
+            el("div", "track", ...parts.flatMap((dots, index) => index ? [el("span", "gap"), ...dots] : dots)));
+        }
         function stage(pipeline, key, name) {
           const cards = pipeline.cards.filter(item => item.stage === key);
           const id = JSON.stringify([pipeline.name, key]);
           const all = expanded.has(id);
           const node = el("section", key === "running" && cards.length ? "stage busy" : "stage",
             el("h3", "", name, el("span", "count", String(cards.length))));
-          if (cards.length) node.append(el("ul", "", ...(all ? cards : cards.slice(0, LIMIT)).map(item => card(item))));
+          if (cards.length) node.append(el("ul", "", ...(all ? cards : cards.slice(0, LIMIT)).map(item => pipelineCard(pipeline, item))));
           if (cards.length > LIMIT) {
             const button = el("button", "", all ? "Show fewer" : `Show ${cards.length - LIMIT} more`);
             button.dataset.key = id;
@@ -146,16 +224,19 @@ enum DashboardPage {
         }
         function isIdle(pipeline) { return !pipeline.cards.length && !pipeline.planningSince && !pipeline.pollError; }
         function pipelineNode(pipeline) {
-          return el("section", pipeline.cards.length ? "pipeline" : "pipeline idle",
-            el("div", "heading", el("h2", "", pipeline.name),
-              pipeline.planningSince ? el("span", "", time(pipeline.planningSince, "Planning job running for ", "")) : null,
-              pipeline.lastPollAt ? el("span", "meta", time(pipeline.lastPollAt, "Last polled ", " ago"))
-                : el("span", "meta", "Not polled yet")),
+          const heading = el("div", "heading", el("h2", "", pipeline.name),
+            pipeline.planningSince ? el("span", "", time(pipeline.planningSince, "Planning job running for ", "")) : null,
+            pipeline.lastPollAt ? el("span", "meta", time(pipeline.lastPollAt, "Last polled ", " ago"))
+              : el("span", "meta", "Not polled yet"));
+          heading.dataset.key = headingKey(pipeline); heading.tabIndex = -1;
+          return el("section", pipeline.cards.length ? "pipeline" : "pipeline idle", heading,
             pipeline.pollError ? el("p", "notice error", `The last poll failed: ${pipeline.pollError}`) : null,
             el("div", "stages", ...STAGES.map(([key, name]) => stage(pipeline, key, name))));
         }
         function render() {
-          const data = latest;
+          const data = latest, pointedAt = tipKey;
+          const focused = document.activeElement?.dataset?.key;
+          const scrolls = new Map([...document.querySelectorAll(".stages")].map(n => [n.dataset.name, n.scrollLeft]));
           const count = key => data.pipelines.reduce((sum, p) => sum + p.cards.filter(c => c.stage === key).length, 0);
           byId("agents").textContent = `${count("running")} of ${data.maxConcurrentAgents} agents running, ${count("queued")} queued`;
           const daemon = data.daemon;
@@ -171,17 +252,21 @@ enum DashboardPage {
             el("div", "small", time(p.planningSince, "For ", ""))));
           byId("running").replaceChildren(el("h2", "", "Running now"), agents.length + planning.length
             ? el("ul", "agents", ...agents, ...planning) : el("p", "meta", "No agent is running."));
-          const focused = document.activeElement?.dataset?.key;
-          const scrolls = new Map([...document.querySelectorAll(".stages")].map(n => [n.dataset.name, n.scrollLeft]));
           const visible = data.pipelines.filter(p => !(byId("hide-idle").checked && isIdle(p)));
+          byId("map").replaceChildren(...visible.map(track));
           byId("pipelines").replaceChildren(...(visible.length ? visible.map(p => {
             const node = pipelineNode(p);
             node.querySelector(".stages").dataset.name = p.name;
             return node;
           }) : [el("p", "meta", "No workspace has work now.")]));
-          for (const node of document.querySelectorAll(".stages")) node.scrollLeft = scrolls.get(node.dataset.name) ?? 0;
-          if (focused) [...document.querySelectorAll("button")].find(b => b.dataset.key === focused)?.focus();
+          // Before anything that measures the page: without its times it is
+          // shorter, which can move the scroll position.
           tick();
+          for (const node of document.querySelectorAll(".stages")) node.scrollLeft = scrolls.get(node.dataset.name) ?? 0;
+          if (focused) byKey(focused)?.focus({ preventScroll: true });
+          // The dots are new, so the details go to the new dot, if it is still there.
+          const pointed = pointedAt && byKey(pointedAt);
+          pointed ? pointed.showTip() : hideTip();
         }
         async function refresh() {
           try {
@@ -204,6 +289,8 @@ enum DashboardPage {
           localStorage.setItem("hideIdle", String(event.target.checked));
           if (latest) render();
         };
+        addEventListener("scroll", hideTip, { passive: true });
+        addEventListener("keydown", event => { if (event.key === "Escape") hideTip(); });
         refresh();
         </script>
         </body>
