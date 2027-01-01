@@ -180,6 +180,8 @@ struct LinearIssueStatus: Codable, Sendable, Equatable {
     let state: State
     /// When the issue last moved into a started state, when the query asked.
     var startedAt: Date? = nil
+    /// The issue's page in Linear, when the query asked.
+    var url: String? = nil
 
     struct State: Codable, Sendable, Equatable {
         let name: LinearState.Name
