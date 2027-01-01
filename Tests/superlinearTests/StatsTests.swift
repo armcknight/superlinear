@@ -96,7 +96,7 @@ struct StatsTests {
     // MARK: Pull requests
 
     private func task(_ identifier: LinearIssue.Identifier, _ category: TaskCategory, pr: PullRequest? = nil) -> TaskEntry {
-        TaskEntry(identifier: identifier, title: "", category: category, detail: nil, branch: identifier.rawValue, pullRequest: pr)
+        TaskEntry(identifier: identifier, title: "", category: category, detail: nil, branch: .init(rawValue: identifier.rawValue), pullRequest: pr)
     }
 
     private func pullRequest(_ number: PullRequest.Number, _ state: PullRequest.State, additions: Int = 0) -> PullRequest {
@@ -105,7 +105,7 @@ struct StatsTests {
 
     private func review(_ number: PullRequest.Number, draft: Bool = false) -> ReviewEntry {
         ReviewEntry(
-            issue: LinearIssueStatus(id: "i", identifier: "A-\(number)", title: "", branchName: "b", state: .init(name: "s", type: "started")),
+            issue: LinearIssueStatus(id: "i", identifier: "A-\(number)", title: "", branchName: "b", state: .init(name: "s", type: .started)),
             pullRequest: ReviewablePullRequest(
                 number: number, url: "u/\(number)", title: "", headRefName: "branch-\(number)", isDraft: draft,
                 reviewDecision: nil, latestReviews: nil, statusCheckRollup: nil, additions: 7

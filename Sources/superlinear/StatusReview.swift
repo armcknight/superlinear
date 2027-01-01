@@ -151,7 +151,7 @@ enum StatusReview {
         guard !waiting.isEmpty else { return [] }
         var lines = ["\(waiting.count) proposal\(waiting.count == 1 ? "" : "s") waiting in Linear, labeled \"\(ProposalEngine.proposedLabel)\""]
         for proposal in waiting {
-            let where_ = proposal.post?.issueIdentifier ?? targetName(proposal.target)
+            let where_ = proposal.post?.issueIdentifier?.rawValue ?? targetName(proposal.target)
             lines.append("  \(proposal.kind.rawValue) on \(where_)" + (proposal.post?.url.map { ": \($0)" } ?? ""))
         }
         return lines
@@ -182,14 +182,14 @@ enum StatusReview {
 
     /// The latest completed run on `defaultBranch` among `runs`, as `gh run
     /// list` reports them newest first.
-    static func latestRun(_ runs: [WorkflowRun], on defaultBranch: String) -> WorkflowRun? {
+    static func latestRun(_ runs: [WorkflowRun], on defaultBranch: GitBranch.Name) -> WorkflowRun? {
         runs.first { $0.headBranch == defaultBranch && $0.status == "completed" }
     }
 
     /// What puts the work at risk: the active pauses and what they hold
     /// back, CI failing on the default branch, and a low GitHub rate limit.
     static func risks(
-        defaultBranch: String?, latestRun: WorkflowRun?, rateLimit: RateLimit?, pauses: Pauses, now: Date
+        defaultBranch: GitBranch.Name?, latestRun: WorkflowRun?, rateLimit: RateLimit?, pauses: Pauses, now: Date
     ) -> [String] {
         var risks = pauses.risks(now: now)
         // A run the spending limit stopped is listed with the pause.
@@ -243,7 +243,7 @@ enum StatusReview {
             }
             if let stop = spendingLimit {
                 risks.append("GitHub Actions spending limit: CI not started since \(StatusTime.clock(stop.since, now: now)) "
-                    + "on \(stop.branches.sorted().joined(separator: ", ")); one stopped run is rerun each hour")
+                    + "on \(stop.branches.sorted().map(\.rawValue).joined(separator: ", ")); one stopped run is rerun each hour")
             }
             return risks
         }

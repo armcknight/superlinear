@@ -8,12 +8,12 @@ import Testing
 struct StaleBranchesTests {
     private let root = "/repo/worktrees"
 
-    private func branch(_ name: String, worktree: Bool = true) -> StaleBranches.LocalBranch {
+    private func branch(_ name: GitBranch.Name, worktree: Bool = true) -> StaleBranches.LocalBranch {
         StaleBranches.LocalBranch(
             name: name, lastCommit: Date(timeIntervalSince1970: 0), worktree: worktree ? "\(root)/\(name)" : nil)
     }
 
-    private func pullRequest(_ number: PullRequest.Number, _ branch: String, _ state: PullRequest.State) -> PullRequest {
+    private func pullRequest(_ number: PullRequest.Number, _ branch: GitBranch.Name, _ state: PullRequest.State) -> PullRequest {
         PullRequest(number: number, url: "u\(number)", state: state, headRefName: branch, headRefOid: "sha\(number)")
     }
 
@@ -39,7 +39,7 @@ struct StaleBranchesTests {
     // nothing after its merged head may be among them.
     @Test("Only merged branches with nothing after the merged head are removable")
     func removable() {
-        func stale(_ name: String, _ reason: StaleBranch.Reason, unpushed: Int) -> StaleBranch {
+        func stale(_ name: GitBranch.Name, _ reason: StaleBranch.Reason, unpushed: Int) -> StaleBranch {
             StaleBranch(branch: name, reason: reason, hasWorktree: true, lastCommit: nil, unpushedCommits: unpushed)
         }
         let all = [

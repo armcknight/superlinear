@@ -65,7 +65,7 @@ extension LinearClient: LinearWriting {
         guard let issue = response[.issueCreate]?[.issue], let id = issue[.id]?.stringValue,
               let identifier = issue[.identifier]?.stringValue
         else { throw LinearClientError.invalidResponse }
-        return CreatedIssue(id: LinearIssue.ID(rawValue: id), identifier: identifier, url: issue[.url]?.stringValue, response: response)
+        return CreatedIssue(id: LinearIssue.ID(rawValue: id), identifier: LinearIssue.Identifier(rawValue: identifier), url: issue[.url]?.stringValue, response: response)
     }
 
     func createComment(issueId: LinearIssue.ID, body: String) async throws -> CreatedComment {
@@ -132,21 +132,17 @@ extension LinearClient: LinearWriting {
         try await moveOrThrow(id: id, toFirst: .unstarted)
     }
 
-    func completeIssue(id: LinearIssue.ID) async throws -> Bool {
-        try await completeIssue(id: id.rawValue)
-    }
-
     func moveIssue(id: LinearIssue.ID, toFirst type: LinearStateType) async throws -> JSONValue {
         try await moveOrThrow(id: id, toFirst: type)
     }
 
     private func moveOrThrow(id: LinearIssue.ID, toFirst type: LinearStateType) async throws -> JSONValue {
         // With nothing to skip, a move always happens or throws.
-        guard let response = try await move(id: id.rawValue, toFirst: type.rawValue) else { throw LinearClientError.invalidResponse }
+        guard let response = try await move(id: id, toFirst: type) else { throw LinearClientError.invalidResponse }
         return response
     }
 
-    func createRelation(issueId: LinearIssue.ID, relatedIssueId: LinearIssue.ID, type: String) async throws -> JSONValue {
+    func createRelation(issueId: LinearIssue.ID, relatedIssueId: LinearIssue.ID, type: LinearRelationType) async throws -> JSONValue {
         try await mutate(
             .createRelation,
             variables: [.issueId: issueId.rawValue, .relatedIssueId: relatedIssueId.rawValue, .type: type],

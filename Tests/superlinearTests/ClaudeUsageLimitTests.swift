@@ -146,7 +146,7 @@ struct ClaudeUsageLimitTests {
     func interruptedFirst() {
         func run(_ id: String, at seconds: TimeInterval, limited: Bool = false) -> (String, AgentRun) {
             var run = AgentRun(
-                issueId: id, identifier: .init(rawValue: id), branchName: "b", sessionId: id,
+                issueId: .init(rawValue: id), identifier: .init(rawValue: id), branchName: "b", sessionId: .init(rawValue: id),
                 queuedAt: Date(timeIntervalSince1970: seconds))
             if limited { run = run.stoppedByUsageLimit() }
             return ("w", run)
@@ -214,7 +214,7 @@ struct ClaudeUsageLimitTests {
         state.claudePause = ClaudePause(
             since: now, until: resetTime(now.addingTimeInterval(3600)), nextCheckAt: now.addingTimeInterval(900))
         for id in ["a", "b"] {
-            state.recordRun(AgentRun(issueId: id, identifier: .init(rawValue: id), branchName: id, sessionId: id), workspace: "w")
+            state.recordRun(AgentRun(issueId: .init(rawValue: id), identifier: .init(rawValue: id), branchName: .init(rawValue: id), sessionId: .init(rawValue: id)), workspace: "w")
         }
         let lines = StatusCommand.pauseLines(state: state, workspaces: ["w"], now: now)
         #expect(lines.count == 1)

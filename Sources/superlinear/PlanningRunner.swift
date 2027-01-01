@@ -136,7 +136,7 @@ struct PlanningRunner: Sendable {
     }
 
     func launchMode(for run: PlanningRun) -> LaunchMode {
-        AgentRunner(home: home, environment: environment).claudeSessionExists(run.sessionId.rawValue) ? .resume : .start
+        AgentRunner(home: home, environment: environment).claudeSessionExists(run.sessionId) ? .resume : .start
     }
 
     /// Calls `onExit` with the status of a running session this daemon did
@@ -217,7 +217,7 @@ struct PlanningJob: Sendable {
         let context = try await PlanningGatherer(workspace: workspace, linear: linear)
             .gather(history: history, trigger: trigger, now: now)
         let run = PlanningRun(
-            sessionId: ClaudeSession.ID(rawValue: UUID().uuidString.lowercased()), startedAt: now, worktreePath: context.worktreePath)
+            sessionId: ClaudeSession.ID.random(), startedAt: now, worktreePath: context.worktreePath)
         try runner.prepare(context, sessionId: run.sessionId)
         return run
     }

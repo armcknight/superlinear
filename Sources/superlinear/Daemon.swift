@@ -5,9 +5,9 @@ actor Daemon {
     private let config: Config
     private let runner = AgentRunner()
     /// Agents this daemon launched, kept so their termination handlers fire.
-    private var processes: [String: Process] = [:]
+    private var processes: [LinearIssue.ID: Process] = [:]
     /// Watches on agents an earlier daemon launched, keyed by issue ID.
-    private var watchers: [String: DispatchSourceProcess] = [:]
+    private var watchers: [LinearIssue.ID: DispatchSourceProcess] = [:]
     /// Set while recovery sorts the runs, which it must finish before any slot
     /// is counted as free.
     private var recovering = false
@@ -144,10 +144,10 @@ actor Daemon {
         for issue: LinearIssue, workspace: WorkspaceConfig, queuedAt: Date, stack: StackBase?, comments: CommentContext? = nil
     ) {
         let run = AgentRun(
-            issueId: issue.id.rawValue,
+            issueId: issue.id,
             identifier: issue.identifier,
             branchName: issue.branchName,
-            sessionId: UUID().uuidString.lowercased(),
+            sessionId: .random(),
             queuedAt: queuedAt,
             stack: stack,
             comments: comments
@@ -162,7 +162,7 @@ actor Daemon {
             issueId: issue.issueId,
             identifier: issue.identifier,
             branchName: issue.branchName,
-            sessionId: UUID().uuidString.lowercased(),
+            sessionId: .random(),
             queuedAt: Date(),
             gitHubIssue: issue.number
         ), title: issue.title, workspace: workspace)
@@ -180,7 +180,7 @@ actor Daemon {
     /// the daemon could pause it. It goes first, as a run the limit stopped
     /// does, resumes `sessionId` when that session exists, and is not a new
     /// start: the issue is not moved in Linear again.
-    func requeueStoppedAtUsageLimit(_ issue: LinearIssueStatus, sessionId: String?, workspace: WorkspaceConfig) {
+    func requeueStoppedAtUsageLimit(_ issue: LinearIssueStatus, sessionId: ClaudeSession.ID?, workspace: WorkspaceConfig) {
         guard state.workspaces[workspace.name]?.inFlight[issue.id] == nil,
               state.workspaces[workspace.name]?.pendingMerges[issue.id] == nil
         else { return }
@@ -189,7 +189,7 @@ actor Daemon {
             issueId: issue.id,
             identifier: issue.identifier,
             branchName: issue.branchName,
-            sessionId: sessionId ?? UUID().uuidString.lowercased(),
+            sessionId: sessionId ?? .random(),
             queuedAt: now
         )
         run.launchedAt = now
@@ -211,7 +211,7 @@ actor Daemon {
 
     /// Issues the daemon queued an agent for.
     func processedIssueIds(workspace: String) -> Set<LinearIssue.ID> {
-        Set((state.workspaces[workspace]?.processedIssueIds ?? []).map(LinearIssue.ID.init(rawValue:)))
+        state.workspaces[workspace]?.processedIssueIds ?? []
     }
 
     /// Queues an agent to address new reviews and comments on the pull
@@ -227,20 +227,20 @@ actor Daemon {
         guard state.workspaces[workspace.name]?.pendingMerges[pending.issueId] != nil else { return }
         var context: CommentContext?
         if let comments {
-            let fresh = stillFresh(comments.fresh, key: .init(rawValue: pending.issueId), workspace: workspace.name)
+            let fresh = stillFresh(comments.fresh, key: .init(pending.issueId), workspace: workspace.name)
             // Handled meanwhile: an agent is queued only for the pull request's feedback.
             guard !fresh.isEmpty || feedback != nil else { return }
             if !fresh.isEmpty {
                 context = CommentContext(
                     thread: comments.context.thread, new: fresh.map { PromptComment($0.comment, previousBody: $0.previousBody) })
-                state.handleComments(fresh, key: .init(rawValue: pending.issueId), since: Date(), workspace: workspace.name, now: Date())
+                state.handleComments(fresh, key: .init(pending.issueId), since: Date(), workspace: workspace.name, now: Date())
             }
         }
         let run = AgentRun(
             issueId: pending.issueId,
             identifier: pending.identifier,
             branchName: pending.branchName,
-            sessionId: UUID().uuidString.lowercased(),
+            sessionId: .random(),
             queuedAt: Date(),
             review: ReviewRequest(number: pullRequest.number, url: pullRequest.url, feedback: feedback),
             gitHubIssue: pending.gitHubIssue,
@@ -261,16 +261,16 @@ actor Daemon {
     func enqueueCommentAgent(_ comments: CommentTriage.Comments, workspace: WorkspaceConfig) -> Bool {
         let name = workspace.name
         guard let ended = state.workspaces[name]?.endedAgents[comments.issueId],
-              state.workspaces[name]?.inFlight[ended.issueId.rawValue] == nil,
-              state.workspaces[name]?.pendingMerges[ended.issueId.rawValue] == nil
+              state.workspaces[name]?.inFlight[ended.issueId] == nil,
+              state.workspaces[name]?.pendingMerges[ended.issueId] == nil
         else { return false }
         let fresh = stillFresh(comments.fresh, key: .init(ended.issueId), workspace: name)
         guard !fresh.isEmpty else { return false }
         let run = AgentRun(
-            issueId: ended.issueId.rawValue,
+            issueId: ended.issueId,
             identifier: ended.identifier,
             branchName: ended.branchName,
-            sessionId: UUID().uuidString.lowercased(),
+            sessionId: .random(),
             queuedAt: Date(),
             comments: CommentContext(thread: comments.context.thread, new: fresh.map { PromptComment($0.comment, previousBody: $0.previousBody) })
         )
@@ -297,7 +297,7 @@ actor Daemon {
     /// run, it works in the issue's existing worktree, under a new Claude
     /// session, and the issue awaits its merge again once it ends.
     func enqueueConflictResolution(
-        of pending: PendingMerge, pullRequest: PullRequest, baseBranch: String,
+        of pending: PendingMerge, pullRequest: PullRequest, baseBranch: GitBranch.Name,
         attempt: ConflictAttempt, workspace: WorkspaceConfig
     ) {
         // The watch may have ended, or have had its review baseline set,
@@ -307,7 +307,7 @@ actor Daemon {
             issueId: pending.issueId,
             identifier: pending.identifier,
             branchName: pending.branchName,
-            sessionId: UUID().uuidString.lowercased(),
+            sessionId: .random(),
             queuedAt: Date(),
             conflict: ConflictRequest(
                 number: pullRequest.number, url: pullRequest.url, baseBranch: baseBranch,
@@ -329,14 +329,14 @@ actor Daemon {
     /// merge, which failed after the merge queue merged its base branch in.
     /// Like a conflict run, it works in the issue's existing worktree, under a
     /// new Claude session, and the issue awaits its merge again once it ends.
-    func enqueueCIFix(of pending: PendingMerge, pullRequest: PullRequest, baseBranch: String, head: String, workspace: WorkspaceConfig) {
+    func enqueueCIFix(of pending: PendingMerge, pullRequest: PullRequest, baseBranch: GitBranch.Name, head: GitCommit.SHA, workspace: WorkspaceConfig) {
         // The watch may have ended since the poll read it.
         guard let current = state.workspaces[workspace.name]?.pendingMerges[pending.issueId] else { return }
         let run = AgentRun(
             issueId: pending.issueId,
             identifier: pending.identifier,
             branchName: pending.branchName,
-            sessionId: UUID().uuidString.lowercased(),
+            sessionId: .random(),
             queuedAt: Date(),
             ciFailure: CIFailureRequest(
                 number: pullRequest.number, url: pullRequest.url, baseBranch: baseBranch, head: head,
@@ -596,7 +596,7 @@ actor Daemon {
                 await self.log("Could not read \(run.identifier)'s follow-ups, kept for inspection at \(path): \(reason)", workspace: name)
             case .entries(let entries):
                 let source = ProposalSource(
-                    kind: .agentSession, value: run.sessionId, issue: run.identifier, pullRequest: pullRequest
+                    kind: .agentSession, value: run.sessionId.rawValue, issue: run.identifier, pullRequest: pullRequest
                 )
                 let remaining = await self.proposeFollowUps(entries, of: run, source: source, workspace: workspace)
                 do {
@@ -624,7 +624,7 @@ actor Daemon {
                 teamId = try await linear.proposalTeamId(teamIds: workspace.teamIds)
                 (issueId, issueURL) = (nil, nil)
             } else {
-                let issue = try await linear.editableIssue(id: LinearIssue.ID(rawValue: run.issueId))
+                let issue = try await linear.editableIssue(id: run.issueId)
                 (teamId, issueId, issueURL) = (issue.teamId, issue.id, issue.url)
             }
         } catch {
@@ -900,7 +900,7 @@ actor Daemon {
         save()
         switch (before, stop) {
         case (nil, let stop?):
-            log("CI not started on \(stop.branches.sorted().joined(separator: ", ")): the GitHub Actions spending limit "
+            log("CI not started on \(stop.branches.sorted().map(\.rawValue).joined(separator: ", ")): the GitHub Actions spending limit "
                 + "is used up. Rerunning one stopped run each hour until its jobs start", workspace: workspace)
             Notifier.post(title: Notifier.title, message: "GitHub Actions spending limit reached in \(workspace). CI is not starting.")
         case (_?, nil):
@@ -972,13 +972,13 @@ actor Daemon {
     }
 
     /// The merge watch of the issue on `branch`, if any.
-    func pendingMerge(branch: String, workspace: String) -> PendingMerge? {
+    func pendingMerge(branch: GitBranch.Name, workspace: String) -> PendingMerge? {
         state.pendingMerge(branch: branch, workspace: workspace)
     }
 
     /// Records what the issue's pull request is stacked on now, or nil once
     /// it is on the default branch.
-    func updateStack(_ stack: StackBase?, issueId: String, workspace: String) {
+    func updateStack(_ stack: StackBase?, issueId: LinearIssue.ID, workspace: String) {
         state.updateStack(stack, issueId: issueId, workspace: workspace)
         save()
     }
@@ -990,7 +990,7 @@ actor Daemon {
     }
 
     /// Issues the daemon follows itself, through a run or a merge watch.
-    func trackedIssueIds(workspace: String) -> Set<String> {
+    func trackedIssueIds(workspace: String) -> Set<LinearIssue.ID> {
         guard let workspaceState = state.workspaces[workspace] else { return [] }
         return Set(workspaceState.inFlight.keys).union(workspaceState.pendingMerges.keys)
     }
@@ -1032,7 +1032,7 @@ actor Daemon {
         }
     }
 
-    func forgetLinkedPullRequests(issueId: String, workspace: String) {
+    func forgetLinkedPullRequests(issueId: LinearIssue.ID, workspace: String) {
         state.forgetLinkedPullRequests(issueId: issueId, workspace: workspace)
         save()
     }
@@ -1073,11 +1073,11 @@ actor Daemon {
         screenedWorkflowRuns.remove(url)
     }
 
-    func linkedPullRequests(issueId: String, workspace: String) -> Set<String> {
+    func linkedPullRequests(issueId: LinearIssue.ID, workspace: String) -> Set<String> {
         state.linkedPullRequests(issueId: issueId, workspace: workspace)
     }
 
-    func recordLinkedPullRequest(_ url: String, issueId: String, workspace: String) {
+    func recordLinkedPullRequest(_ url: String, issueId: LinearIssue.ID, workspace: String) {
         state.recordLinkedPullRequest(url, issueId: issueId, workspace: workspace)
         save()
     }
@@ -1092,7 +1092,7 @@ actor Daemon {
         save()
     }
 
-    func stopAwaitingMerge(issueId: String, workspace: String) {
+    func stopAwaitingMerge(issueId: LinearIssue.ID, workspace: String) {
         state.stopAwaitingMerge(issueId: issueId, workspace: workspace)
         save()
     }
@@ -1244,7 +1244,7 @@ actor Daemon {
             guard !issue.handsOff, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
             try await propose(IssueMerge.draft(merging: proposal, text: text, into: issue), workspace: workspace)
         } catch {
-            log("Could not propose to merge \(post.issueIdentifier ?? post.issueId.rawValue) into \(original.identifier): \(error)", workspace: workspace.name)
+            log("Could not propose to merge \(post.issueName) into \(original.identifier): \(error)", workspace: workspace.name)
         }
     }
 
@@ -1260,7 +1260,7 @@ actor Daemon {
             state.recordProposal(posted.proposal, workspace: name)
             save()
             if let post = posted.proposal.post {
-                let form = post.form == .comment ? "a comment on \(post.issueIdentifier ?? post.issueId.rawValue)" : "issue \(post.issueIdentifier ?? post.issueId.rawValue)"
+                let form = post.form == .comment ? "a comment on \(post.issueName)" : "issue \(post.issueName)"
                 log("Put \(proposal.kind.rawValue) \(proposal.id) in Linear as \(form)" + (post.url.map { ": \($0)" } ?? ""), workspace: name)
             } else if posted.proposal.status == .rejected {
                 log("Rejected \(proposal.kind.rawValue) \(proposal.id): \(posted.proposal.rejectionReason ?? "no reason")", workspace: name)
@@ -1356,7 +1356,7 @@ actor Daemon {
     /// proposed on or queued an agent for.
     func issuesWithOldRule(workspace: String) -> Set<LinearIssue.ID> {
         let workspaceState = state.workspaces[workspace] ?? WorkspaceState()
-        return Set(workspaceState.processedIssueIds.map(LinearIssue.ID.init(rawValue:)))
+        return workspaceState.processedIssueIds
             .union(workspaceState.proposals.compactMap { $0.post?.issueId })
     }
 
@@ -1430,7 +1430,7 @@ actor Daemon {
         let worktree = PlanningGit.defaultBranch(repoPath: repoPath).flatMap { PlanningGit.worktree(of: $0, repoPath: repoPath) } ?? repoPath
         let linear = LinearClient(apiKey: workspace.apiKey)
         var openIssues: [String] = []
-        if case .spec = question.subject, let issues = try? await linear.planningIssues(teamIds: workspace.watchedTeams) {
+        if case .spec = question.subject, let issues = try? await linear.planningIssues(teamIds: workspace.teamIds) {
             openIssues = issues.map { "\($0.identifier) [\($0.stateName)] \($0.title)" }
         }
         // The issues the comment names go in the prompt, so a question such
@@ -1446,7 +1446,7 @@ actor Daemon {
         } catch {
             log("Could not read the issues the comment on \(question.location) names; answering without them: \(error)", workspace: name)
         }
-        var sessionId = ClaudeSession.ID(rawValue: UUID().uuidString.lowercased())
+        var sessionId = ClaudeSession.ID.random()
         let startedAt = Date()
         var model = state.planningModel(now: startedAt)
         log("Answering the owner's comment on \(question.location) in session \(sessionId), on \(model.rawValue)", workspace: name)
@@ -1458,7 +1458,7 @@ actor Daemon {
             if model == .fable, let hit = ClaudeUsageLimit.hit(in: session.output, now: Date(), timeZone: .current) {
                 recordFableLimit(hit, now: Date(), workspace: name)
                 model = PlanningModel.fallback
-                sessionId = ClaudeSession.ID(rawValue: UUID().uuidString.lowercased())
+                sessionId = ClaudeSession.ID.random()
                 log("Answering the comment on \(question.location) again in session \(sessionId), on \(model.rawValue)", workspace: name)
                 session = try await commentRunner.run(prompt: prompt, sessionId: sessionId, model: model, worktree: worktree, workspace: name, apiKey: workspace.apiKey)
             }

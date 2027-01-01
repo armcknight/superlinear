@@ -6,9 +6,9 @@ import Foundation
 enum WorkflowFailures {
     static let failedConclusions: Set<WorkflowRun.Conclusion> = [.failure, .timedOut, .startupFailure]
 
-    static func listArguments(branch: String) -> [String] {
+    static func listArguments(branch: GitBranch.Name) -> [String] {
         [
-            "gh", "run", "list", "--branch", branch, "--limit", "100",
+            "gh", "run", "list", "--branch", branch.rawValue, "--limit", "100",
             "--json", "headBranch,workflowName,status,conclusion,url,headSha,createdAt",
         ]
     }
@@ -37,17 +37,17 @@ enum WorkflowFailures {
         return stopped.contains(WorkflowRun.ID(rawValue: id))
     }
 
-    static func title(workflow: String, branch: String) -> String {
+    static func title(workflow: String, branch: GitBranch.Name) -> String {
         "CI fails on \(branch): \(workflow)"
     }
 
     /// The proposal for a run `failing` returned, which has a name and URL.
-    static func draft(_ run: WorkflowRun, branch: String, teamId: LinearTeam.ID) -> ProposalDraft {
+    static func draft(_ run: WorkflowRun, branch: GitBranch.Name, teamId: LinearTeam.ID) -> ProposalDraft {
         let workflow = run.workflowName ?? "unnamed"
         let url = run.url ?? ""
         let description = """
             The latest run of the \(workflow) workflow on `\(branch)` ended in \
-            `\(run.conclusion?.rawValue ?? "failure")` at commit \(run.headSha?.prefix(12) ?? "unknown"): \(url)
+            `\(run.conclusion?.rawValue ?? "failure")` at commit \(run.headSha?.rawValue.prefix(12) ?? "unknown"): \(url)
             """
         return ProposalDraft(
             payload: .createIssue(
