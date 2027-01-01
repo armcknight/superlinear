@@ -23,6 +23,20 @@ enum AddedTodos {
         /(?:\/\/+|\/\*+|^\*+|#+|--|<!--)\s*(TODO|FIXME)\b/
     }
 
+    /// Inline code between backticks: a marker in it is not one.
+    static var codeSpanPattern: Regex<(Substring, Substring)> {
+        /(`+).*?\1/
+    }
+
+    /// The comment's marker in `text`: the first match of `markerPattern`
+    /// outside inline code.
+    static func markerMatch(in text: String) -> Regex<(Substring, Substring)>.Match? {
+        let spans = text.matches(of: codeSpanPattern).map(\.range)
+        return text.matches(of: markerPattern).first { match in
+            !spans.contains { $0.overlaps(match.range) }
+        }
+    }
+
     static func diffArguments(number: PullRequest.Number) -> [String] {
         ["gh", "pr", "diff", "\(number)", "--color", "never"]
     }
@@ -30,9 +44,9 @@ enum AddedTodos {
     /// The added lines of a unified diff that hold a marker and name no issue,
     /// with their files and line numbers in the new version. A marker counts
     /// only as the first word of a comment, so the word in a string, or later
-    /// in a comment's text, is not one.
+    /// in a comment's text, is not one. A marker in inline code, such as
+    /// a comment that Markdown quotes between backticks, is not one either.
     static func parse(diff: String) -> [Todo] {
-        let marker = markerPattern
         // An issue identifier, such as `SPL-24`: a TODO naming one is tracked.
         let identifier = /\b[A-Z][A-Z0-9]*-[0-9]+\b/
         var todos: [Todo] = []
@@ -51,7 +65,7 @@ enum AddedTodos {
                 line = start.flatMap { Int($0) } ?? 0
             } else if raw.hasPrefix("+") {
                 let text = raw.dropFirst().trimmingCharacters(in: .whitespaces)
-                if let file, let match = text.firstMatch(of: marker), let found = Marker(rawValue: String(match.output.1)),
+                if let file, let match = markerMatch(in: text), let found = Marker(rawValue: String(match.output.1)),
                    text.firstMatch(of: identifier) == nil {
                     todos.append(Todo(file: file, line: line, marker: found, text: text))
                 }
@@ -67,9 +81,9 @@ enum AddedTodos {
 
     /// The words after the comment's marker, as the new issue's title, or a
     /// title naming the file when there are none. The same word earlier in
-    /// the line, as in a string or a code span, does not start the title.
+    /// the line, as in a string or inline code, does not start the title.
     static func title(_ todo: Todo) -> String {
-        let end = todo.text.firstMatch(of: markerPattern)?.range.upperBound
+        let end = markerMatch(in: todo.text)?.range.upperBound
             ?? todo.text.range(of: todo.marker.rawValue)?.upperBound
             ?? todo.text.endIndex
         let rest = todo.text[end...]
