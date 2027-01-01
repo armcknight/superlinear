@@ -361,6 +361,63 @@ struct ProposalDuplicateTests {
         #expect(merged.attachments == [screenshot, crashLog])
     }
 
+    @Test("A new issue with no new text but new files adds a line that names them to a pending proposal, with the files")
+    func textlessDuplicateOfPendingKeepsAttachments() async throws {
+        let earlier = Proposal(newIssue("Make sync robust", description: "Robust.", attachments: [screenshot]), trust: .review, now: proposedAt)
+        let duplicates = StubDuplicates(.duplicate(key: DuplicateCandidate.Key(rawValue: "proposal-\(earlier.id.rawValue.prefix(8))"), added: ""))
+        let screening = try await engine(FakeLinear(), duplicates: duplicates)
+            .screen(newIssue("Retry failed syncs", attachments: [screenshot, crashLog]), existing: [earlier])
+        guard case .merge(let merged) = screening else {
+            Issue.record("A textless duplicate with new files was not merged: \(screening)")
+            return
+        }
+        #expect(merged.payload == .createIssue(
+            teamId: "team", projectId: nil, title: "Make sync robust",
+            description: "Robust.\n\n### Also from \"Retry failed syncs\"\n\nAttached: Crash log.", relatedIssueId: nil))
+        #expect(merged.attachments == [screenshot, crashLog])
+    }
+
+    @Test("A new issue with no new text and only files a pending proposal has already is not proposed")
+    func textlessDuplicateOfPendingWithSameFiles() async throws {
+        let earlier = Proposal(newIssue("Make sync robust", attachments: [screenshot]), trust: .review, now: proposedAt)
+        let duplicates = StubDuplicates(.duplicate(key: DuplicateCandidate.Key(rawValue: "proposal-\(earlier.id.rawValue.prefix(8))"), added: ""))
+        let screening = try await engine(FakeLinear(), duplicates: duplicates)
+            .screen(newIssue("Retry failed syncs", attachments: [screenshot]), existing: [earlier])
+        guard case .skip = screening else {
+            Issue.record("A textless duplicate with no new files was stored: \(screening)")
+            return
+        }
+    }
+
+    @Test("A new issue with no new text but files becomes an edit that names them on the open issue and attaches them")
+    func textlessDuplicateKeepsAttachmentsForIssue() async throws {
+        let open = issue("i9", description: "Make it robust.", labels: ["superlinear"])
+        let linear = FakeLinear(issues: [open], openMatches: [match("Make sync robust to network errors")])
+        let (proposal, _) = try stored(await engine(linear, duplicates: StubDuplicates(.duplicate(key: "SPL-9", added: "")))
+            .screen(newIssue("Retry failed syncs", relatedTo: "i3", attachments: [screenshot, crashLog]), existing: []))
+        #expect(proposal.payload == .editIssue(
+            oldText: "Make it robust.",
+            newText: "Make it robust.\n\n### Also from \"Retry failed syncs\"\n\nAttached: Screenshot, Crash log."))
+        #expect(proposal.target == .issue("i9", name: "I9"))
+        #expect(proposal.attachments == [screenshot, crashLog])
+
+        let result = await engine(linear).apply(proposal)
+        #expect(result.status == .applied)
+        #expect(await linear.writes == ["edit i9", "attach Screenshot to i9", "attach Crash log to i9"])
+    }
+
+    @Test("A new issue with no new text but files, the same work as a hands-off issue, is not proposed")
+    func textlessDuplicateOfHandsOff() async throws {
+        let open = issue("i9", labels: ["superlinear: hands off"])
+        let linear = FakeLinear(issues: [open], openMatches: [match("Make sync robust to network errors")])
+        let screening = try await engine(linear, duplicates: StubDuplicates(.duplicate(key: "SPL-9", added: "")))
+            .screen(newIssue("Retry failed syncs", attachments: [screenshot]), existing: [])
+        guard case .skip = screening else {
+            Issue.record("A duplicate of a hands-off issue was stored: \(screening)")
+            return
+        }
+    }
+
     @Test("A proposed issue in Linear is compared as the issue it is, once")
     func postedProposalIsAnIssue() async throws {
         var earlier = Proposal(newIssue("Make sync robust", description: "Robust."), trust: .review, now: proposedAt)
