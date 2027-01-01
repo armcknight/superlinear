@@ -98,7 +98,7 @@ enum PlanningPrompt {
         if context.issues.isEmpty { lines.append("None.") }
         for issue in context.issues.sorted(by: { $0.identifier.sortsBefore($1.identifier) }) {
             lines.append("### \(issue.identifier): \(issue.title)\n")
-            var facts = ["State: \(issue.stateName) (\(issue.stateType.rawValue))"]
+            var facts = ["State: \(issue.stateName) (\(issue.stateType?.rawValue ?? "unknown"))"]
             if let priority = issue.priority, priority.rawValue > 0 { facts.append("Priority: \(Int(priority.rawValue))") }
             if let project = issue.projectName { facts.append("Project: \(project)") }
             if let milestone = issue.milestone { facts.append("Milestone: \(milestone)") }

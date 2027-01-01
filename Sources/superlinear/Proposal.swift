@@ -46,8 +46,9 @@ extension ProposalKind {
     var needsOpenIssue: Bool { [.editIssue, .closeIssue, .promoteIssue].contains(self) }
 
     /// Why a proposal of such a kind is moot on an issue in `stateType`, or
-    /// nil while the issue is open.
-    static func closedReason(_ stateType: LinearStateType, identifier: LinearIssue.Identifier) -> String? {
+    /// nil while the issue is open, or in a state type this build does not
+    /// know.
+    static func closedReason(_ stateType: LinearStateType?, identifier: LinearIssue.Identifier) -> String? {
         switch stateType {
         case .completed: "\(identifier) was completed in Linear"
         case .canceled: "\(identifier) was canceled in Linear"

@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   no longer makes a proposal when a pull request merges.
 - A marker in inline code between backticks, such as a comment that a
   Markdown file quotes, makes no proposal either.
+- A pull request state or Linear relation type that GitHub or Linear adds later no longer fails the poll or the planning job.
 
 ## [4.1.0] 2026-12-31
 

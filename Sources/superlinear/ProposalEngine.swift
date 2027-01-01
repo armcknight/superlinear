@@ -7,7 +7,8 @@ struct EditableIssue: Sendable, Equatable {
     var description: String
     var updatedAt: Date
     var labels: [String]
-    var stateType: LinearStateType
+    /// Nil for a type this build does not know.
+    var stateType: LinearStateType?
     var teamId: LinearTeam.ID
     /// Its page in Linear, where the query asked for it.
     var url: String? = nil
@@ -91,7 +92,8 @@ struct ProposalIssueSnapshot: Sendable, Equatable {
 
     var id: LinearIssue.ID
     var identifier: LinearIssue.Identifier
-    var stateType: LinearStateType
+    /// Nil for a type this build does not know.
+    var stateType: LinearStateType?
     var labels: [String]
     var comments: [Comment]
     /// The issue it is marked a duplicate of, when it is.

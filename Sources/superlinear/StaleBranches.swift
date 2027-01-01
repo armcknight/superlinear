@@ -68,7 +68,7 @@ enum StaleBranches {
             let reason: StaleBranch.Reason
             var head: GitCommit.SHA?
             switch PullRequest.best(for: branch.name, among: pullRequests) {
-            case let pullRequest? where pullRequest.state == .open: return nil
+            case let pullRequest? where pullRequest.mayBeOpen: return nil
             case let pullRequest? where pullRequest.state == .merged:
                 reason = .merged(pullRequest.number)
                 head = pullRequest.headRefOid
