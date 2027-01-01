@@ -120,6 +120,39 @@ struct DashboardTests {
         #expect(await issues.known["w"]?["SL-1"]?.title == "One")
     }
 
+    private func automations(_ settings: String = "") throws -> [DashboardAutomation] {
+        let json = #"{"workspaces":[{"name":"w","apiKey":"k","repoPath":"/r"\#(settings)}]}"#
+        return DashboardAutomation.list(for: try Config.decoded(from: Data(json.utf8)).workspaces[0])
+    }
+
+    @Test("A workspace shows the automations its config turns on, and not the relations that are on by default")
+    func automationKinds() throws {
+        #expect(try automations().map(\.kind) == [.newIssues, .stacking])
+        #expect(try automations(#","stacking":false"#).map(\.kind) == [.newIssues])
+        #expect(try automations(#","maxStackDepth":1"#).map(\.kind) == [.newIssues])
+        let all = try automations(#"""
+            ,"selection":"ready","readyStates":["unstarted","backlog"],"githubIssues":true,"planning":{"enabled":true},
+            "autonomy":{"createIssue":"auto","promoteIssue":"auto","mergePullRequest":"auto","editIssue":"auto","changeSpec":"auto"}
+            """#)
+        #expect(all.map(\.kind) == DashboardAutomation.Kind.allCases.filter { $0 != .newIssues })
+        #expect(all.first?.detail.hasSuffix("unstarted, backlog") == true)
+        #expect(all.last?.detail == "Applied with no review: issue edits, spec changes")
+    }
+
+    @Test("A pipeline has its own workspace's automations")
+    func pipelineAutomations() throws {
+        let on = try automations()
+        let dashboard = Dashboard.build(
+            state: State(), workspaces: ["a", "b"], maxConcurrentAgents: 3, daemon: .init(running: false),
+            automations: ["b": on], now: now)
+        #expect(dashboard.pipelines.map(\.automations) == [[], on])
+    }
+
+    @Test("The page has an icon for each automation", arguments: DashboardAutomation.Kind.allCases)
+    func automationIcons(kind: DashboardAutomation.Kind) {
+        #expect(DashboardPage.html.contains("  \(kind.rawValue): \"M"))
+    }
+
     // MARK: Server
 
     private let server = DashboardServer(port: 7337) { Data("{}".utf8) }

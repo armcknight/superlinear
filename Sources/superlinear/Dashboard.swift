@@ -46,6 +46,8 @@ struct Dashboard: Codable, Sendable, Equatable {
 
     struct Pipeline: Codable, Sendable, Equatable {
         var name: String
+        /// What the workspace does without the owner.
+        var automations: [DashboardAutomation] = []
         var cards: [Card]
         /// When the planning job that runs now started.
         var planningSince: Date? = nil
@@ -72,7 +74,8 @@ struct Dashboard: Codable, Sendable, Equatable {
 
     static func build(
         state: State, workspaces: [String], maxConcurrentAgents: Int, daemon: Daemon,
-        issues: [String: [LinearIssue.Identifier: IssueInfo]] = [:], now: Date,
+        issues: [String: [LinearIssue.Identifier: IssueInfo]] = [:],
+        automations: [String: [DashboardAutomation]] = [:], now: Date,
         isRunning: (Int32?, Date?) -> Bool = { AgentRunner.isRunning(pid: $0, startedAt: $1) }
     ) -> Dashboard {
         Dashboard(
@@ -82,7 +85,7 @@ struct Dashboard: Codable, Sendable, Equatable {
                 let workspace = state.workspaces[name] ?? WorkspaceState()
                 let planning = workspace.planningRun.flatMap { isRunning($0.pid, $0.processStartedAt) ? $0.startedAt : nil }
                 return Pipeline(
-                    name: name,
+                    name: name, automations: automations[name] ?? [],
                     cards: cards(workspace, issues: issues[name] ?? [:], now: now, isRunning: isRunning),
                     planningSince: planning, lastPollAt: workspace.poll?.endedAt, pollError: workspace.poll?.error
                 )
@@ -265,7 +268,10 @@ enum DashboardCommand {
             daemon: .init(
                 running: status.running, version: status.info?.version,
                 pid: status.info?.pid ?? status.lockPid, startedAt: status.info?.startedAt),
-            issues: await issues.known, now: Date()
+            issues: await issues.known,
+            automations: Dictionary(
+                config.workspaces.map { ($0.name, DashboardAutomation.list(for: $0)) }, uniquingKeysWith: { first, _ in first }),
+            now: Date()
         )
         for (workspace, pipeline) in zip(config.workspaces, dashboard.pipelines) where !pipeline.cards.isEmpty {
             Task { await issues.load(pipeline.cards.map(\.identifier), workspace: workspace) }

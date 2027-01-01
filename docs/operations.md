@@ -137,6 +137,22 @@ The command reads the state file, asks Linear for the state of each issue the da
 
 <a id="dashboard-map"></a>Under the header, a map shows all work at once: each workspace's name, above a line with a dot for each issue in its pipeline. Marks on the line separate the stages below, in order. A blue dot is an agent or a planning job at work, a yellow triangle needs your attention, a green dot is done, and a hollow dot waits. Point at a dot, or move to it with the Tab key, to see the issue's details; click it to go to the issue's card in the pipeline, or to the workspace's heading for a planning job.
 
+<a id="dashboard-automation"></a>Icons show what each workspace does without you, from its [config](configuration.md#workspace-keys). On the map they are next to the workspace's name: point at them, or move to them with the Tab key, to see what each means, and click them to go to the workspace's heading, where each icon has its name. An automation that is off has no icon:
+
+| Icon | Name | Shown when |
+| --- | --- | --- |
+| Star | New issues | [`selection`](configuration.md#selection) is `"new"`. |
+| Play | Ready issues | `selection` is `"ready"`; the details give the [`readyStates`](configuration.md#ready-states). |
+| Circle with a dot | GitHub issues | [`githubIssues`](configuration.md#github-issues) is on. |
+| Layers | Stacks | [`stacking`](configuration.md#stacking) is on and [`maxStackDepth`](configuration.md#max-stack-depth) is more than `1`. |
+| Merging branches | Auto-merge | [`mergePullRequest`](configuration.md#merge-pull-request) is `"auto"`. |
+| Calendar | Planning | The [planning job](planning.md#daily-planning) is on. |
+| Plus in a square | Creates issues | [`createIssue`](configuration.md#auto-created-issues) is `"auto"`. |
+| Up arrow | Promotes issues | `promoteIssue` is `"auto"`. |
+| Pencil | Other changes | `editIssue`, `closeIssue`, `changeSpec` or `postProjectUpdate` is `"auto"`; the details say which. |
+
+`addRelation` has no icon: it is `"auto"` by default and starts no work.
+
 Each pipeline has these stages, and each issue is in one:
 
 | Stage | Issues in it |

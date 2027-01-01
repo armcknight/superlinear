@@ -62,6 +62,16 @@ enum DashboardPage {
           border-radius: 4px; padding: 4px 8px; margin-top: 8px; cursor: pointer; }
         #map { display: flex; flex-wrap: wrap; gap: 12px 28px; margin: 16px 0 24px; }
         #map h2 { font-size: 13px; }
+        #map .name { display: flex; align-items: center; gap: 8px; }
+        .icon { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5;
+          stroke-linecap: round; stroke-linejoin: round; }
+        #map .automations { display: flex; gap: 3px; margin: 0; padding: 2px; border: 0; color: var(--ink-2); }
+        #map .automations:hover, #map .automations:focus-visible { color: var(--ink); }
+        .heading .automations { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; color: var(--ink-2); }
+        .heading .automations li { display: flex; align-items: baseline; gap: 4px; }
+        .heading .automations .icon { align-self: center; }
+        #tip .automations li { display: grid; grid-template-columns: 14px 1fr; gap: 0 8px; align-items: center; margin-top: 6px; }
+        #tip .automations .small { grid-column: 2; font-size: 12px; color: var(--ink-2); }
         .track { display: flex; flex-wrap: wrap; }
         /* Each part draws its piece of the line, so a track that wraps keeps it. */
         .track > * { height: 20px; background: linear-gradient(var(--line), var(--line)) center / 100% 2px no-repeat; }
@@ -103,6 +113,19 @@ enum DashboardPage {
         "use strict";
         const STAGES = [["waiting", "Waiting"], ["queued", "Queued"], ["running", "Agent running"],
           ["merging", "Awaiting merge"], ["done", "Done in the last 24 hours"]];
+        // The paths of the icons, each drawn in a 16 by 16 square.
+        const ICONS = {
+          newIssues: "M8 2v12M2 8h12M4 4l8 8M12 4l-8 8",
+          readyIssues: "M5 3l8 5-8 5z",
+          githubIssues: "M8 2a6 6 0 1 0 0 12a6 6 0 1 0 0-12M8 7.5v1",
+          stacking: "M8 2l6 3-6 3-6-3zM2 8l6 3 6-3M2 11l6 3 6-3",
+          autoMerge: "M5.5 4a1.5 1.5 0 1 0-3 0a1.5 1.5 0 1 0 3 0M5.5 12a1.5 1.5 0 1 0-3 0a1.5 1.5 0 1 0 3 0"
+            + "M13.5 9a1.5 1.5 0 1 0-3 0a1.5 1.5 0 1 0 3 0M4 10.5v-5c0 2.5 3 3.5 6.5 3.5",
+          planning: "M2.5 3.5h11v10h-11zM2.5 6.5h11M5.5 2v3M10.5 2v3",
+          createIssues: "M3 3h10v10H3zM8 5.5v5M5.5 8h5",
+          promoteIssues: "M8 13V3M4 7l4-4 4 4",
+          otherChanges: "M3 13l.5-3L11 2.5l2.5 2.5L6 12.5z",
+        };
         const LIMIT = 3, REFRESH = 5000;
         const byId = id => document.getElementById(id);
         const expanded = new Set();
@@ -119,6 +142,14 @@ enum DashboardPage {
           const node = el("a", className, text);
           node.href = url; node.target = "_blank"; node.rel = "noopener noreferrer";
           return node;
+        }
+        function icon(kind) {
+          const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+          const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+          svg.setAttribute("class", "icon"); svg.setAttribute("viewBox", "0 0 16 16"); svg.setAttribute("aria-hidden", "true");
+          path.setAttribute("d", ICONS[kind] ?? "");
+          svg.append(path);
+          return svg;
         }
         function duration(milliseconds) {
           const minutes = Math.max(0, Math.floor(milliseconds / 60000));
@@ -161,10 +192,13 @@ enum DashboardPage {
           return node;
         }
         function hideTip() { tipKey = null; byId("tip").hidden = true; }
-        // A dot of the map. `details` makes what shows while it is pointed at.
         function dot(key, tone, label, details, go) {
-          const node = el("button", `dot ${tone}`);
-          node.dataset.key = `dot ${key}`;
+          return mapButton(el("button", `dot ${tone}`), `dot ${key}`, key, label, details, go);
+        }
+        // Makes `node` a button of the map, which goes to the part of the page
+        // with the key `target`. `details` makes what shows while it is pointed at.
+        function mapButton(node, key, target, label, details, go) {
+          node.dataset.key = key;
           node.setAttribute("aria-label", label);
           node.showTip = () => {
             const tip = byId("tip"), at = node.getBoundingClientRect();
@@ -180,12 +214,32 @@ enum DashboardPage {
           node.onpointerleave = node.onblur = hideTip;
           node.onclick = () => {
             go();
-            const target = byKey(key);
-            target.scrollIntoView({ block: "center", inline: "nearest" });
-            target.focus({ preventScroll: true });
+            const part = byKey(target);
+            part.scrollIntoView({ block: "center", inline: "nearest" });
+            part.focus({ preventScroll: true });
             hideTip();
           };
           return node;
+        }
+        // What the workspace does on its own, as icons alone.
+        function mapAutomations(pipeline) {
+          const items = pipeline.automations;
+          if (!items.length) return null;
+          return mapButton(el("button", "automations", ...items.map(item => icon(item.kind))),
+            `automations ${headingKey(pipeline)}`, headingKey(pipeline),
+            `${pipeline.name} automation: ${items.map(item => item.label).join(", ")}`,
+            () => [el("div", "small meta", `${pipeline.name} · Automation`), el("ul", "automations", ...items.map(item =>
+              el("li", "", icon(item.kind), el("span", "", item.label), el("div", "small", item.detail))))], () => {});
+        }
+        function headingAutomations(pipeline) {
+          if (!pipeline.automations.length) return null;
+          const list = el("ul", "automations", ...pipeline.automations.map(item => {
+            const node = el("li", "", icon(item.kind), item.label);
+            node.title = item.detail;
+            return node;
+          }));
+          list.setAttribute("aria-label", "Automation");
+          return list;
         }
         function track(pipeline) {
           const parts = STAGES.map(([key, name]) => {
@@ -203,7 +257,7 @@ enum DashboardPage {
                 el("div", "small", time(pipeline.planningSince, "For ", ""))], () => {}));
             return dots;
           });
-          return el("section", "", el("h2", "", pipeline.name),
+          return el("section", "", el("div", "name", el("h2", "", pipeline.name), mapAutomations(pipeline)),
             el("div", "track", ...parts.flatMap((dots, index) => index ? [el("span", "gap"), ...dots] : dots)));
         }
         function stage(pipeline, key, name) {
@@ -224,7 +278,7 @@ enum DashboardPage {
         }
         function isIdle(pipeline) { return !pipeline.cards.length && !pipeline.planningSince && !pipeline.pollError; }
         function pipelineNode(pipeline) {
-          const heading = el("div", "heading", el("h2", "", pipeline.name),
+          const heading = el("div", "heading", el("h2", "", pipeline.name), headingAutomations(pipeline),
             pipeline.planningSince ? el("span", "", time(pipeline.planningSince, "Planning job running for ", "")) : null,
             pipeline.lastPollAt ? el("span", "meta", time(pipeline.lastPollAt, "Last polled ", " ago"))
               : el("span", "meta", "Not polled yet"));
