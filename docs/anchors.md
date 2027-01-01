@@ -22,6 +22,7 @@ Rules:
 | [`lifecycle.md#no-pull-request`](lifecycle.md#no-pull-request) | The label on an issue whose agent ended without a pull request. |
 | [`lifecycle.md#linear-key`](lifecycle.md#linear-key) | The workspace's Linear key in every Claude session. |
 | [`lifecycle.md#pull-request`](lifecycle.md#pull-request) | The pull request, and how the daemon follows it. |
+| [`lifecycle.md#values-added-later`](lifecycle.md#values-added-later) | Values GitHub or Linear add after a build: pull request states, run statuses, state and relation types. |
 | [`lifecycle.md#reviews`](lifecycle.md#reviews) | Reviews that bring an agent back. |
 | [`lifecycle.md#linear-comments`](lifecycle.md#linear-comments) | Comments in Linear that bring an agent back. |
 | [`lifecycle.md#conflicts`](lifecycle.md#conflicts) | Conflicts with the base branch. |

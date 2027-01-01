@@ -26,11 +26,14 @@ enum AddedTodos {
     /// only as the first word of a comment, so the word in a string, or later
     /// in a comment's text, is not one. A marker in inline code, such as
     /// a comment that Markdown quotes between backticks, is not one either.
+    /// A comment that only a diff's `+` or `-` comes before is a test
+    /// fixture's diff line in a string, not a comment.
     /// Test files are skipped: see `isTest`.
     static func parse(diff: String) -> [Todo] {
         let marker = /(?:\/\/+|\/\*+|^\*+|#+|--|<!--)\s*(TODO|FIXME)\b/
         // An issue identifier, such as `SPL-24`: a TODO naming one is tracked.
         let identifier = /\b[A-Z][A-Z0-9]*-[0-9]+\b/
+        let diffPrefix = /(?:[+\-]\s*)+/
         let codeSpan = /(`+).*?\1/
         var todos: [Todo] = []
         var file: String?
@@ -50,6 +53,7 @@ enum AddedTodos {
                 let text = raw.dropFirst().trimmingCharacters(in: .whitespaces)
                 let prose = text.replacing(codeSpan, with: "")
                 if let file, !isTest(file), let match = prose.firstMatch(of: marker), let found = Marker(rawValue: String(match.output.1)),
+                   prose[..<match.range.lowerBound].wholeMatch(of: diffPrefix) == nil,
                    text.firstMatch(of: identifier) == nil {
                     todos.append(Todo(file: file, line: line, marker: found, text: text))
                 }

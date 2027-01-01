@@ -9,7 +9,8 @@ struct PlanningIssue: Codable, Sendable, Equatable {
     /// The name the team gives the state, as "In Review"; teams name their
     /// own, so only `stateType` is one of a known set.
     var stateName: String
-    var stateType: LinearStateType
+    /// Nil for a type this build does not know.
+    var stateType: LinearStateType?
     var priority: LinearIssue.Priority?
     var teamId: LinearTeam.ID
     var teamKey: LinearTeam.Key

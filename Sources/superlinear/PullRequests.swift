@@ -163,7 +163,8 @@ struct PullRequestFeedback: Codable, Sendable, Equatable {
 struct PullRequest: Codable, Sendable, Equatable {
     typealias Number = Tagged<PullRequest, Int>
 
-    enum State: String, Codable, Sendable {
+    /// A state GitHub adds later decodes as nil.
+    enum State: String, ExternalEnum {
         case open = "OPEN"
         case closed = "CLOSED"
         case merged = "MERGED"
@@ -171,7 +172,13 @@ struct PullRequest: Codable, Sendable, Equatable {
 
     let number: Number
     let url: String
-    let state: State
+    /// Nil for a state GitHub added since.
+    let state: State?
+
+    /// Whether it is open, or in a state this build does not know: what to
+    /// treat it as before a step that closing it would allow, such as
+    /// deleting its branch, so that such a state does not cause one.
+    var mayBeOpen: Bool { state == .open || state == nil }
     /// The branch it was opened from, when the listing asked for it.
     var headRefName: GitBranch.Name? = nil
     /// Whether it is a draft, when the listing asked for it.
@@ -203,7 +210,8 @@ struct PullRequest: Codable, Sendable, Equatable {
 
 /// What a poll found for an issue awaiting its merge.
 enum MergeStatus: Equatable {
-    /// The pull request is still open. Check again next poll.
+    /// The pull request is still open, or in a state this build does not
+    /// know. Check again next poll.
     case open
     /// The pull request was merged: the issue is done.
     case merged(PullRequest)
@@ -217,7 +225,7 @@ enum MergeStatus: Equatable {
     /// one still open.
     static func of(_ pullRequests: [PullRequest]) -> MergeStatus {
         if let merged = pullRequests.first(where: { $0.state == .merged }) { return .merged(merged) }
-        if pullRequests.contains(where: { $0.state == .open }) { return .open }
+        if pullRequests.contains(where: \.mayBeOpen) { return .open }
         if let closed = pullRequests.first { return .closed(closed) }
         return .missing
     }

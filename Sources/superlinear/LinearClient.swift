@@ -2,19 +2,20 @@ import Foundation
 import Tagged
 
 /// The type of a Linear workflow state. Every state a team defines has one.
-/// A type Linear adds later decodes as `unknown`, so it does not fail the
-/// query that reads it.
-enum LinearStateType: String, Codable, Sendable, CaseIterable {
-    case triage, backlog, unstarted, started, completed, canceled, duplicate, unknown
-
-    init(from decoder: Decoder) throws {
-        let raw = try decoder.singleValueContainer().decode(String.self)
-        self = LinearStateType(rawValue: raw) ?? .unknown
-    }
+/// A type Linear adds later decodes as nil, so it does not fail the query
+/// that reads it.
+enum LinearStateType: String, ExternalEnum, CaseIterable {
+    case triage, backlog, unstarted, started, completed, canceled, duplicate
 
     /// The types of states an issue is done in, whether it was done, given
     /// up or found to repeat another.
     static let closed: [LinearStateType] = [.completed, .canceled, .duplicate]
+
+    /// Whether `type` is one of the `closed` types; a type this build does
+    /// not know, nil, is not.
+    static func isClosed(_ type: LinearStateType?) -> Bool {
+        type.map(closed.contains) ?? false
+    }
 }
 
 /// An issue an agent may start on. The fields after `team` decide whether
@@ -63,7 +64,8 @@ struct LinearIssue: Codable, Sendable, Equatable {
         let nodes: [Relation]
 
         struct Relation: Codable, Sendable, Equatable {
-            let type: LinearRelationType
+            /// Nil for a type this build does not know.
+            let type: LinearRelationType?
             let issue: Related
         }
 
@@ -73,7 +75,8 @@ struct LinearIssue: Codable, Sendable, Equatable {
             let state: Kind
 
             struct Kind: Codable, Sendable, Equatable {
-                let type: LinearStateType
+                /// Nil for a type this build does not know.
+                let type: LinearStateType?
             }
         }
     }
@@ -84,7 +87,7 @@ struct LinearIssue: Codable, Sendable, Equatable {
     /// completed nor canceled.
     var openBlockers: [LinearIssue.Identifier] {
         (inverseRelations?.nodes ?? [])
-            .filter { $0.type == .blocks && !LinearStateType.closed.contains($0.issue.state.type) }
+            .filter { $0.type == .blocks && !LinearStateType.isClosed($0.issue.state.type) }
             .map(\.issue.identifier)
     }
 }
@@ -137,8 +140,9 @@ extension LinearIssue {
 
 /// The types of relation between two issues, as Linear's `IssueRelationType`.
 /// `blocks` and `duplicate` go one way: the issue blocks, or is the duplicate
-/// of, the related one. The others go both ways.
-enum LinearRelationType: String, Codable, Sendable, CaseIterable {
+/// of, the related one. The others go both ways. A type Linear adds later
+/// decodes as nil.
+enum LinearRelationType: String, ExternalEnum, CaseIterable {
     case blocks, duplicate, related, similar
 
     var isDirected: Bool { self == .blocks || self == .duplicate }
@@ -185,11 +189,12 @@ struct LinearIssueStatus: Codable, Sendable, Equatable {
 
     struct State: Codable, Sendable, Equatable {
         let name: LinearState.Name
-        let type: LinearStateType
+        /// Nil for a type this build does not know.
+        let type: LinearStateType?
     }
 
     var isCompleted: Bool { state.type == .completed }
-    var isClosed: Bool { LinearStateType.closed.contains(state.type) }
+    var isClosed: Bool { LinearStateType.isClosed(state.type) }
 }
 
 enum LinearClientError: Error {
@@ -330,7 +335,7 @@ struct LinearClient: Sendable {
         let issue = try await execute(
             .issueState, variables: [.id: id, .type: type], as: LinearQuery.IssueStateData.self
         ).issue
-        guard !skipped.contains(issue.state.type) else { return nil }
+        guard !(issue.state.type.map(skipped.contains) ?? false) else { return nil }
         guard let target = issue.team.states.nodes.min(by: { $0.position < $1.position }) else {
             throw LinearClientError.apiError(["The issue's team has no \(type) state"])
         }

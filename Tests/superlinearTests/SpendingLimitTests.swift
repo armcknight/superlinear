@@ -63,7 +63,7 @@ struct SpendingLimitTests {
         #expect(runs == [
             run(7, branch: "b", status: .inProgress, conclusion: nil, minutesAgo: 60, attempt: 2),
             WorkflowRunSummary(
-                databaseId: 8, headBranch: "b", workflowName: nil, status: .unknown, conclusion: nil,
+                databaseId: 8, headBranch: "b", workflowName: nil, status: nil, conclusion: nil,
                 createdAt: now.addingTimeInterval(-3600), attempt: nil),
         ])
     }

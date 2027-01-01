@@ -61,7 +61,7 @@ enum SpendingLimit {
         switch run.status {
         case .queued, .waiting, .pending, .requested: return .pending
         case .completed: break
-        case .inProgress, .unknown: return .started
+        case .inProgress, nil: return .started
         }
         guard run.conclusion.map(failedConclusions.contains) ?? false else { return .started }
         switch await stopped() {
@@ -114,7 +114,8 @@ struct WorkflowRunSummary: Decodable, Sendable, Equatable {
     let databaseId: WorkflowRun.ID
     let headBranch: GitBranch.Name
     let workflowName: String?
-    let status: WorkflowRun.Status
+    /// Nil for a status GitHub added since.
+    let status: WorkflowRun.Status?
     /// How a completed run ended; nil while it runs, or when GitHub reports a
     /// conclusion this build does not know.
     let conclusion: WorkflowRun.Conclusion?
@@ -122,7 +123,7 @@ struct WorkflowRunSummary: Decodable, Sendable, Equatable {
     let attempt: Int?
 
     init(
-        databaseId: WorkflowRun.ID, headBranch: GitBranch.Name, workflowName: String?, status: WorkflowRun.Status,
+        databaseId: WorkflowRun.ID, headBranch: GitBranch.Name, workflowName: String?, status: WorkflowRun.Status?,
         conclusion: WorkflowRun.Conclusion?, createdAt: Date, attempt: Int?
     ) {
         self.databaseId = databaseId
@@ -140,8 +141,8 @@ struct WorkflowRunSummary: Decodable, Sendable, Equatable {
         databaseId = try container.decode(WorkflowRun.ID.self, forKey: .databaseId)
         headBranch = try container.decode(GitBranch.Name.self, forKey: .headBranch)
         workflowName = try container.decodeIfPresent(String.self, forKey: .workflowName)
-        status = try container.decode(WorkflowRun.Status.self, forKey: .status)
-        conclusion = .parse(try container.decodeIfPresent(String.self, forKey: .conclusion))
+        status = try container.decodeIfPresent(WorkflowRun.Status.self, forKey: .status)
+        conclusion = try container.decodeIfPresent(WorkflowRun.Conclusion.self, forKey: .conclusion)
         createdAt = try container.decode(Date.self, forKey: .createdAt)
         attempt = try container.decodeIfPresent(Int.self, forKey: .attempt)
     }

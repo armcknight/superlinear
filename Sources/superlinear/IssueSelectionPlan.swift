@@ -31,7 +31,7 @@ extension IssueSelection {
         let startable = workspace.startableStates
         let humanLabels = Set(workspace.humanLabels.map { $0.lowercased() })
         for issue in candidates where seen.insert(issue.id).inserted && !handled.contains(issue.id) {
-            if let state = issue.state, !startable.contains(state.type) {
+            if let state = issue.state, !(state.type.map(startable.contains) ?? false) {
                 continue
             }
             let labels = issue.labelNames.filter { humanLabels.contains($0.lowercased()) }

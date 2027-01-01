@@ -56,7 +56,7 @@ struct GitHubIssueTests {
 
     @Test("Closed as completed is done; closed otherwise is canceled")
     func status() {
-        func status(_ state: String, _ reason: String?) -> LinearStateType {
+        func status(_ state: String, _ reason: String?) -> LinearStateType? {
             GitHubIssue(number: 1, title: "t", state: state, stateReason: reason).status.state.type
         }
         #expect(status("OPEN", nil) == .unstarted)

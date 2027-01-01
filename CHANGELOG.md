@@ -15,9 +15,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `superlinear dashboard` serves a local web page that shows the agents running now, with a pipeline for each workspace: waiting, queued, agent running, awaiting merge, done.
 - The planning job looks at the proposals that expired without an answer, and proposes again those still right; an expiry also starts a job.
-
-### Added
-
 - Agents can work from the repository's GitHub issues too. With
   `"githubIssues": true` on a workspace, each poll queues the open issues you
   opened since the option went on, and any issue on which you comment
@@ -36,8 +33,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Only a comment whose first word is `TODO` or `FIXME`, not the word in a string
   such as a test's name, makes a proposal when a pull request merges.
+- A comment in a test's fixture diff, after the fixture line's own `+` or `-`,
+  no longer makes a proposal when a pull request merges.
 - A marker in inline code between backticks, such as a comment that a
   Markdown file quotes, makes no proposal either.
+- A pull request state or Linear relation type that GitHub or Linear adds later no longer fails the poll or the planning job.
 
 ## [4.1.0] 2026-12-31
 

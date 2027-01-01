@@ -302,7 +302,7 @@ enum RoadmapPrompt {
             for issue in workspace.issues.sorted(by: { $0.identifier.sortsBefore($1.identifier) }) {
                 let identifier = shared.contains(issue.identifier.rawValue.uppercased()) ? "\(workspace.name):\(issue.identifier)" : issue.identifier.rawValue
                 lines.append("### \(identifier): \(issue.title)\n")
-                var facts = ["State: \(issue.stateName) (\(issue.stateType.rawValue))"]
+                var facts = ["State: \(issue.stateName) (\(issue.stateType?.rawValue ?? "unknown"))"]
                 if let priority = issue.priority, priority.rawValue > 0 { facts.append("Priority: \(Int(priority.rawValue))") }
                 if let project = issue.projectName { facts.append("Project: \(project)") }
                 if let milestone = issue.milestone { facts.append("Milestone: \(milestone)") }
