@@ -14,9 +14,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - The planning job looks at the proposals that expired without an answer, and proposes again those still right; an expiry also starts a job.
-
-### Added
-
 - Agents can work from the repository's GitHub issues too. With
   `"githubIssues": true` on a workspace, each poll queues the open issues you
   opened since the option went on, and any issue on which you comment
