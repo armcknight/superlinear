@@ -22,6 +22,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   request gets no human label. `superlinear status` lists them as
   `GH-<number>`.
 
+### Fixed
+
+- Only a comment whose first word is `TODO` or `FIXME`, not the word in a string
+  such as a test's name, makes a proposal when a pull request merges.
+
 ## [4.1.0] 2026-12-31
 
 ### Added
