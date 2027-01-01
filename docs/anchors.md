@@ -18,6 +18,7 @@ Rules:
 | [`lifecycle.md#ready-gate`](lifecycle.md#ready-gate) | The ready gate: blockers, human labels and holds. |
 | [`lifecycle.md#agent`](lifecycle.md#agent) | The agent: the queue, the worktree and the prompt. |
 | [`lifecycle.md#own-repository`](lifecycle.md#own-repository) | Agents stay in their own repository. |
+| [`lifecycle.md#no-pull-request`](lifecycle.md#no-pull-request) | The label on an issue whose agent ended without a pull request. |
 | [`lifecycle.md#linear-key`](lifecycle.md#linear-key) | The workspace's Linear key in every Claude session. |
 | [`lifecycle.md#pull-request`](lifecycle.md#pull-request) | The pull request, and how the daemon follows it. |
 | [`lifecycle.md#reviews`](lifecycle.md#reviews) | Reviews that bring an agent back. |

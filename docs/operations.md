@@ -86,7 +86,7 @@ Agents' builds fill the disk fast: a SwiftPM `.build` directory or an Xcode Deri
 | Needs human | `needs-human` | A [`humanLabels`](configuration.md#human-labels) label on the issue keeps agents off it, as of the daemon's last poll. Shows the labels. |
 | Open pull requests | `open-pull-requests` | The agent finished and its pull request is open. Shown only when open pull requests are not listed for review, because they could not be or because `--status` leaves out both review sections; otherwise they appear above. |
 | Merged, issue not done | `merged` | The pull request is merged, but the Linear issue is not in a completed state. |
-| Finished without a pull request | `no-pull-request` | The agent ended, but no pull request is open or merged, and the issue is still open. |
+| Finished without a pull request | `no-pull-request` | The agent ended, but no pull request is open or merged, and the issue is still open. In Linear it has the [needs-human label](lifecycle.md#no-pull-request). |
 | Completed | `completed` | The pull request is merged and the Linear issue is done. |
 | Closed without a merge | `closed` | The issue was closed in Linear without a merged pull request. |
 | Done autonomously | `done` | What the daemon did on its own since `--since` (a number and a unit: `24h`, the default, `7d`, `90m`), oldest first: agents started, finished, failed or stopped; reviews addressed; conflicts resolved; issues completed in Linear after their merge; pull requests merged with [`mergePullRequest`](configuration.md#merge-pull-request) at `auto`, those brought up to date to merge, and CI fixed on them; and proposals applied with `auto`. Not the pull requests you merged: you know those. |
