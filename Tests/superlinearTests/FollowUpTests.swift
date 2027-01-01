@@ -317,9 +317,12 @@ struct AddedTodoTests {
         new file mode 100644
         --- /dev/null
         +++ b/Sources/B.swift
-        @@ -0,0 +1,2 @@
+        @@ -0,0 +1,5 @@
         +// A TODOS list is not a marker
         +/* TODO - split this file */
+        +@Test("A TODO in a string is not a marker")
+        +// Running text that names a TODO is not a marker
+        + * FIXME: in a block comment
         """
 
     @Test("Added lines with a marker are found at their new line numbers")
@@ -328,6 +331,7 @@ struct AddedTodoTests {
             .init(file: "Sources/A.swift", line: 11, marker: .todo, text: "// TODO: handle the empty case"),
             .init(file: "Sources/A.swift", line: 15, marker: .fixme, text: "// FIXME"),
             .init(file: "Sources/B.swift", line: 2, marker: .todo, text: "/* TODO - split this file */"),
+            .init(file: "Sources/B.swift", line: 5, marker: .fixme, text: "* FIXME: in a block comment"),
         ])
     }
 

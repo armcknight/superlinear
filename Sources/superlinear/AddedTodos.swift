@@ -22,9 +22,11 @@ enum AddedTodos {
     }
 
     /// The added lines of a unified diff that hold a marker and name no issue,
-    /// with their files and line numbers in the new version.
+    /// with their files and line numbers in the new version. A marker counts
+    /// only as the first word of a comment, so the word in a string, or later
+    /// in a comment's text, is not one.
     static func parse(diff: String) -> [Todo] {
-        let marker = /\b(TODO|FIXME)\b/
+        let marker = /(?:\/\/+|\/\*+|^\*+|#+|--|<!--)\s*(TODO|FIXME)\b/
         // An issue identifier, such as `SPL-24`: a TODO naming one is tracked.
         let identifier = /\b[A-Z][A-Z0-9]*-[0-9]+\b/
         var todos: [Todo] = []
