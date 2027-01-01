@@ -17,6 +17,12 @@ enum AddedTodos {
         var text: String
     }
 
+    /// A marker as the first word of a comment: the word in a string, or
+    /// later in a comment's text, does not match.
+    static var markerPattern: Regex<(Substring, Substring)> {
+        /(?:\/\/+|\/\*+|^\*+|#+|--|<!--)\s*(TODO|FIXME)\b/
+    }
+
     static func diffArguments(number: PullRequest.Number) -> [String] {
         ["gh", "pr", "diff", "\(number)", "--color", "never"]
     }
@@ -26,7 +32,7 @@ enum AddedTodos {
     /// only as the first word of a comment, so the word in a string, or later
     /// in a comment's text, is not one.
     static func parse(diff: String) -> [Todo] {
-        let marker = /(?:\/\/+|\/\*+|^\*+|#+|--|<!--)\s*(TODO|FIXME)\b/
+        let marker = markerPattern
         // An issue identifier, such as `SPL-24`: a TODO naming one is tracked.
         let identifier = /\b[A-Z][A-Z0-9]*-[0-9]+\b/
         var todos: [Todo] = []
@@ -59,10 +65,14 @@ enum AddedTodos {
 
     static let maxTitleLength = 80
 
-    /// The words after the marker, as the new issue's title, or a title
-    /// naming the file when there are none.
+    /// The words after the comment's marker, as the new issue's title, or a
+    /// title naming the file when there are none. The same word earlier in
+    /// the line, as in a string or a code span, does not start the title.
     static func title(_ todo: Todo) -> String {
-        let rest = todo.text.components(separatedBy: todo.marker.rawValue).dropFirst().joined(separator: todo.marker.rawValue)
+        let end = todo.text.firstMatch(of: markerPattern)?.range.upperBound
+            ?? todo.text.range(of: todo.marker.rawValue)?.upperBound
+            ?? todo.text.endIndex
+        let rest = todo.text[end...]
             .trimmingCharacters(in: CharacterSet(charactersIn: ":-–—()*/#").union(.whitespaces))
         let name = URL(fileURLWithPath: todo.file).lastPathComponent
         let title = rest.isEmpty ? "Resolve the \(todo.marker.rawValue) in \(name)" : "\(todo.marker.rawValue) in \(name): \(rest)"

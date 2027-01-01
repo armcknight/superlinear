@@ -388,4 +388,23 @@ struct AddedTodoTests {
         let todo = AddedTodos.Todo(file: "A.swift", line: 1, marker: .todo, text: "// TODO: " + String(repeating: "x", count: 200))
         #expect(AddedTodos.title(todo).count == AddedTodos.maxTitleLength)
     }
+
+    @Test("The title starts after the comment's marker, not the same word earlier in the line")
+    func titleAfterMatchedMarker() {
+        let diff = """
+            diff --git a/Sources/C.swift b/Sources/C.swift
+            --- a/Sources/C.swift
+            +++ b/Sources/C.swift
+            @@ -1,0 +1,3 @@
+            +let s = "TODO" // TODO: fix it
+            +`TODO` or `FIXME` # FIXME: not the word in a code span
+            +let t = "FIXME TODO" /* TODO - both words earlier */
+            """
+        let titles = AddedTodos.parse(diff: diff).map(AddedTodos.title)
+        #expect(titles == [
+            "TODO in C.swift: fix it",
+            "FIXME in C.swift: not the word in a code span",
+            "TODO in C.swift: both words earlier",
+        ])
+    }
 }
