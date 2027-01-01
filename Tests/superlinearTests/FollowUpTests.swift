@@ -378,6 +378,21 @@ struct AddedTodoTests {
         #expect(related == nil)
     }
 
+    @Test("A block comment's marker in a test's fixture diff is not a marker")
+    func fixtureBlockComment() {
+        // The diff of a test file that adds a fixture diff: the fixture's
+        // added line starts with its own `+`, so its `*` does not start the line.
+        let outer = """
+            diff --git a/Tests/ATests.swift b/Tests/ATests.swift
+            --- a/Tests/ATests.swift
+            +++ b/Tests/ATests.swift
+            @@ -320,1 +320,2 @@
+                     +// Running text that names a TODO is not a marker
+            +        + * FIXME: in a block comment
+            """
+        #expect(AddedTodos.parse(diff: outer).isEmpty)
+    }
+
     @Test("A long title is cut short")
     func longTitle() {
         let todo = AddedTodos.Todo(file: "A.swift", line: 1, marker: .todo, text: "// TODO: " + String(repeating: "x", count: 200))
