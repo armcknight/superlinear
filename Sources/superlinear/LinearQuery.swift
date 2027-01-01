@@ -559,7 +559,8 @@ extension LinearQuery {
         }
 
         struct WorkflowState: Decodable {
-            let type: String
+            /// Nil for a type this build does not know.
+            let type: LinearStateType?
         }
 
         struct Team: Decodable {
@@ -571,7 +572,7 @@ extension LinearQuery {
         }
 
         struct Node: Decodable {
-            let id: String
+            let id: LinearState.ID
             let position: Double
         }
     }
@@ -617,7 +618,7 @@ extension LinearQuery {
 
         struct Issue: Decodable {
             let id: LinearIssue.ID
-            let identifier: String
+            let identifier: LinearIssue.Identifier
             let url: String?
             let description: String?
             let updatedAt: Date
@@ -627,7 +628,7 @@ extension LinearQuery {
         }
 
         struct State: Decodable {
-            let type: LinearStateType
+            let type: LinearStateType?
         }
 
         struct Team: Decodable {
@@ -652,7 +653,7 @@ extension LinearQuery {
 
         struct Node: Decodable {
             let id: LinearIssue.ID
-            let identifier: String
+            let identifier: LinearIssue.Identifier
             let title: String
             let description: String?
             let url: String?
@@ -660,7 +661,7 @@ extension LinearQuery {
         }
 
         struct State: Decodable {
-            let type: LinearStateType
+            let type: LinearStateType?
         }
     }
 
@@ -713,7 +714,7 @@ extension LinearQuery {
 
         struct State: Decodable {
             let name: String
-            let type: LinearStateType
+            let type: LinearStateType?
         }
 
         struct Team: Decodable {
@@ -735,12 +736,12 @@ extension LinearQuery {
         }
 
         struct Relation: Decodable {
-            let type: LinearRelationType
+            let type: LinearRelationType?
             let relatedIssue: Related
         }
 
         struct InverseRelation: Decodable {
-            let type: LinearRelationType
+            let type: LinearRelationType?
             let issue: Related
         }
 
@@ -754,8 +755,12 @@ extension LinearQuery {
                 stateName: state.name, stateType: state.type, priority: priority, teamId: team.id, teamKey: team.key,
                 projectId: project?.id, projectName: project?.name, milestone: projectMilestone?.name,
                 labels: labels.nodes.map(\.name),
-                relations: relations.nodes.map { PlanningRelation(type: $0.type, identifier: $0.relatedIssue.identifier, direction: .outgoing) }
-                    + inverseRelations.nodes.map { PlanningRelation(type: $0.type, identifier: $0.issue.identifier, direction: .incoming) },
+                // A relation of a type this build does not know is left out.
+                relations: relations.nodes.compactMap { relation in
+                    relation.type.map { PlanningRelation(type: $0, identifier: relation.relatedIssue.identifier, direction: .outgoing) }
+                } + inverseRelations.nodes.compactMap { relation in
+                    relation.type.map { PlanningRelation(type: $0, identifier: relation.issue.identifier, direction: .incoming) }
+                },
                 updatedAt: updatedAt, url: url
             )
         }
@@ -827,7 +832,7 @@ extension LinearQuery {
 
         struct State: Decodable {
             let id: LinearState.ID
-            let type: LinearStateType
+            let type: LinearStateType?
             let position: Double
         }
     }
@@ -836,14 +841,14 @@ extension LinearQuery {
     /// with it.
     struct ProposalIssueNode: Decodable {
         let id: LinearIssue.ID
-        let identifier: String
+        let identifier: LinearIssue.Identifier
         let state: State
         let labels: Nodes<Label>
         let comments: Nodes<Comment>
         let relations: Nodes<Relation>?
 
         struct State: Decodable {
-            let type: LinearStateType
+            let type: LinearStateType?
         }
 
         struct Label: Decodable {
@@ -857,7 +862,7 @@ extension LinearQuery {
 
         struct RelatedIssue: Decodable {
             let id: LinearIssue.ID
-            let identifier: String
+            let identifier: LinearIssue.Identifier
         }
 
         struct Comment: Decodable {
@@ -925,7 +930,7 @@ extension LinearQuery {
 
         struct State: Decodable {
             let name: LinearState.Name?
-            let type: LinearStateType
+            let type: LinearStateType?
         }
 
         struct Label: Decodable {

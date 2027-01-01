@@ -12,20 +12,20 @@ struct StackingTests {
         return try #require(try Config.decoded(from: Data(json.utf8)).workspaces.first)
     }
 
-    private func issue(_ identifier: LinearIssue.Identifier, blockers: [(LinearIssue.Identifier, String)]) -> LinearIssue {
+    private func issue(_ identifier: LinearIssue.Identifier, blockers: [(LinearIssue.Identifier, LinearStateType)]) -> LinearIssue {
         LinearIssue(
             id: "id-\(identifier)", identifier: identifier, title: "Title \(identifier)", branchName: "b-\(identifier)",
             createdAt: Date(timeIntervalSince1970: 0), team: .init(id: "t", key: "SL"),
-            state: .init(name: "unstarted", type: "unstarted"),
+            state: .init(name: "unstarted", type: .unstarted),
             inverseRelations: .init(nodes: blockers.map { identifier, state in
-                .init(type: "blocks", issue: .init(id: "id-\(identifier)", identifier: identifier, state: .init(type: state)))
+                .init(type: .blocks, issue: .init(id: "id-\(identifier)", identifier: identifier, state: .init(type: state)))
             })
         )
     }
 
     private func pullRequest(
-        _ number: PullRequest.Number, state: PullRequest.State, branch: String, base: String, draft: Bool,
-        checks: [ReviewablePullRequest.Check]?, head: String
+        _ number: PullRequest.Number, state: PullRequest.State, branch: GitBranch.Name, base: GitBranch.Name, draft: Bool,
+        checks: [ReviewablePullRequest.Check]?, head: GitCommit.SHA
     ) -> PullRequest {
         PullRequest(
             number: number, url: "https://github.com/o/r/pull/\(number)", state: state, headRefName: branch, isDraft: draft,
@@ -60,7 +60,7 @@ struct StackingTests {
         let found = Stacking.base(on: blocker, pullRequest: lower, maxDepth: 3)
         #expect(try found.get() == base)
         let plan = IssueSelection.plan(
-            [issue("SL-2", blockers: [("SL-1", "started"), ("SL-0", "completed")])],
+            [issue("SL-2", blockers: [("SL-1", .started), ("SL-0", .completed)])],
             workspace: try workspace(""), handled: [], stackBases: ["SL-1": base]
         )
         #expect(plan.start.map(\.identifier) == ["SL-2"])
@@ -71,7 +71,7 @@ struct StackingTests {
     @Test("Two unmerged blockers still wait, whatever their pull requests")
     func twoBlockersWait() throws {
         let plan = IssueSelection.plan(
-            [issue("SL-3", blockers: [("SL-1", "started"), ("SL-2", "started")])],
+            [issue("SL-3", blockers: [("SL-1", .started), ("SL-2", .started)])],
             workspace: try workspace(""), handled: [], stackBases: ["SL-1": base, "SL-2": base]
         )
         #expect(plan.start.isEmpty)
@@ -203,7 +203,7 @@ struct StackingTests {
         workspaceState.processedIssueIds = ["id-SL-2"]
         workspaceState.pendingMerges = ["id-SL-2": pending]
         let issue = LinearIssueStatus(
-            id: "id-SL-2", identifier: "SL-2", title: "Two", branchName: "b-SL-2", state: .init(name: "In Progress", type: "started"))
+            id: "id-SL-2", identifier: "SL-2", title: "Two", branchName: "b-SL-2", state: .init(name: "In Progress", type: .started))
         let entries = WorkspaceReport.entries(state: workspaceState, issues: [issue], pullRequests: [draft], runner: AgentRunner(home: "/home"))
         #expect(entries.map(\.category) == [.blocked])
         #expect(entries.first?.detail == "blocked by SL-1: its pull request https://github.com/o/r/pull/1 was closed without a merge, "
@@ -212,14 +212,14 @@ struct StackingTests {
 
     @Test("The status lists each pull request under the one it stacks on")
     func statusStacks() {
-        func reviewable(_ number: PullRequest.Number, branch: String, base: String, draft: Bool) -> ReviewablePullRequest {
+        func reviewable(_ number: PullRequest.Number, branch: GitBranch.Name, base: GitBranch.Name, draft: Bool) -> ReviewablePullRequest {
             ReviewablePullRequest(
                 number: number, url: "https://github.com/o/r/pull/\(number)", title: "PR \(number)", headRefName: branch,
                 isDraft: draft, reviewDecision: "", latestReviews: nil, statusCheckRollup: nil, baseRefName: base
             )
         }
-        func issue(_ id: String, branch: String) -> LinearIssueStatus {
-            LinearIssueStatus(id: id, identifier: .init(rawValue: id), title: id, branchName: branch, state: .init(name: "In Progress", type: "started"))
+        func issue(_ id: LinearIssue.ID, branch: GitBranch.Name) -> LinearIssueStatus {
+            LinearIssueStatus(id: id, identifier: .init(rawValue: id.rawValue), title: id.rawValue, branchName: branch, state: .init(name: "In Progress", type: .started))
         }
         let report = WorkspaceReport(
             name: "w",
@@ -257,7 +257,7 @@ struct StackingTests {
         var draft = upper
         draft.isDraft = true
         let issue = LinearIssueStatus(
-            id: "id-SL-2", identifier: "SL-2", title: "Two", branchName: "b-SL-2", state: .init(name: "In Progress", type: "started"))
+            id: "id-SL-2", identifier: "SL-2", title: "Two", branchName: "b-SL-2", state: .init(name: "In Progress", type: .started))
         let reviewable = ReviewablePullRequest(
             number: 2, url: "https://github.com/o/r/pull/2", title: "Two", headRefName: "b-SL-2", isDraft: true,
             reviewDecision: "", latestReviews: nil, statusCheckRollup: nil, baseRefName: "b-SL-1")

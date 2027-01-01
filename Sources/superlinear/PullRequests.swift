@@ -4,9 +4,9 @@ import Tagged
 /// An issue whose agent has ended, watched until the pull request it opened is
 /// merged or closed. Kept in the state file, so a restart keeps watching.
 struct PendingMerge: Codable, Sendable, Equatable {
-    var issueId: String
+    var issueId: LinearIssue.ID
     var identifier: LinearIssue.Identifier
-    var branchName: String
+    var branchName: GitBranch.Name
     /// Reviews submitted at or before this time are taken as addressed: the
     /// last agent on the issue was already running when they came in. Absent
     /// in state files written before reviews were followed.
@@ -20,7 +20,7 @@ struct PendingMerge: Codable, Sendable, Equatable {
     var gitHubIssue: Int? = nil
 
     init(
-        issueId: String, identifier: LinearIssue.Identifier, branchName: String,
+        issueId: LinearIssue.ID, identifier: LinearIssue.Identifier, branchName: GitBranch.Name,
         reviewsHandledThrough: Date?, conflictAttempt: ConflictAttempt?, stack: StackBase?, gitHubIssue: Int? = nil
     ) {
         self.issueId = issueId
@@ -163,7 +163,8 @@ struct PullRequestFeedback: Codable, Sendable, Equatable {
 struct PullRequest: Codable, Sendable, Equatable {
     typealias Number = Tagged<PullRequest, Int>
 
-    enum State: String, Codable, Sendable {
+    /// A state GitHub adds later decodes as nil.
+    enum State: String, ExternalEnum {
         case open = "OPEN"
         case closed = "CLOSED"
         case merged = "MERGED"
@@ -171,9 +172,15 @@ struct PullRequest: Codable, Sendable, Equatable {
 
     let number: Number
     let url: String
-    let state: State
+    /// Nil for a state GitHub added since.
+    let state: State?
+
+    /// Whether it is open, or in a state this build does not know: what to
+    /// treat it as before a step that closing it would allow, such as
+    /// deleting its branch, so that such a state does not cause one.
+    var mayBeOpen: Bool { state == .open || state == nil }
     /// The branch it was opened from, when the listing asked for it.
-    var headRefName: String? = nil
+    var headRefName: GitBranch.Name? = nil
     /// Whether it is a draft, when the listing asked for it.
     var isDraft: Bool? = nil
     /// When it merged, when the listing asked for it.
@@ -183,13 +190,13 @@ struct PullRequest: Codable, Sendable, Equatable {
     /// The comments in its conversation, when the listing asked for them.
     var comments: [PullRequestComment]? = nil
     /// The commit its branch points at, when the listing asked for it.
-    var headRefOid: String? = nil
+    var headRefOid: GitCommit.SHA? = nil
     /// Lines added and removed, and files changed, when the listing asked.
     var additions: Int? = nil
     var deletions: Int? = nil
     var changedFiles: Int? = nil
     /// The branch it would merge into, when the listing asked.
-    var baseRefName: String? = nil
+    var baseRefName: GitBranch.Name? = nil
     /// `MERGEABLE`, `CONFLICTING` or `UNKNOWN`, when the listing asked. GitHub
     /// works it out in the background after the base or branch moves, and
     /// says `UNKNOWN` until it has.
@@ -203,7 +210,8 @@ struct PullRequest: Codable, Sendable, Equatable {
 
 /// What a poll found for an issue awaiting its merge.
 enum MergeStatus: Equatable {
-    /// The pull request is still open. Check again next poll.
+    /// The pull request is still open, or in a state this build does not
+    /// know. Check again next poll.
     case open
     /// The pull request was merged: the issue is done.
     case merged(PullRequest)
@@ -217,7 +225,7 @@ enum MergeStatus: Equatable {
     /// one still open.
     static func of(_ pullRequests: [PullRequest]) -> MergeStatus {
         if let merged = pullRequests.first(where: { $0.state == .merged }) { return .merged(merged) }
-        if pullRequests.contains(where: { $0.state == .open }) { return .open }
+        if pullRequests.contains(where: \.mayBeOpen) { return .open }
         if let closed = pullRequests.first { return .closed(closed) }
         return .missing
     }
@@ -269,13 +277,13 @@ struct PullRequestChecker: Sendable {
         return login
     }
 
-    static func commitDateArguments(sha: String) -> [String] {
+    static func commitDateArguments(sha: GitCommit.SHA) -> [String] {
         ["gh", "api", "repos/{owner}/{repo}/commits/\(sha)", "--jq", ".commit.committer.date"]
     }
 
     /// When the commit `sha` was made, from GitHub's REST API, whose rate
     /// limit is apart from the GraphQL one the listings use.
-    func commitDate(sha: String, repoPath: String) async throws -> Date {
+    func commitDate(sha: GitCommit.SHA, repoPath: String) async throws -> Date {
         let arguments = Self.commitDateArguments(sha: sha)
         let text = String(decoding: try await run(arguments, in: repoPath), as: UTF8.self)
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -289,9 +297,9 @@ struct PullRequestChecker: Sendable {
         "gh", "pr", "list", "--state", "all", "--limit", "1000", "--json", "number,url,state,headRefName,mergedAt",
     ]
 
-    static func stackBaseArguments(branch: String) -> [String] {
+    static func stackBaseArguments(branch: GitBranch.Name) -> [String] {
         [
-            "gh", "pr", "list", "--head", branch, "--state", "open", "--limit", "1", "--json",
+            "gh", "pr", "list", "--head", branch.rawValue, "--state", "open", "--limit", "1", "--json",
             "number,url,state,headRefName,headRefOid,baseRefName,isDraft,statusCheckRollup",
         ]
     }
@@ -299,7 +307,7 @@ struct PullRequestChecker: Sendable {
     /// The open pull request from `branch`, with what decides whether an
     /// issue may stack on it: its draft flag and checks. One call per branch,
     /// asked only for the few blockers of issues that could stack.
-    func stackBase(branch: String, repoPath: String) async throws -> PullRequest? {
+    func stackBase(branch: GitBranch.Name, repoPath: String) async throws -> PullRequest? {
         try Self.decodePullRequests(try await run(Self.stackBaseArguments(branch: branch), in: repoPath)).first
     }
 
@@ -336,14 +344,14 @@ struct PullRequestChecker: Sendable {
     }
 
     /// Squash-merges the pull request if its branch is still at `head`.
-    func merge(number: PullRequest.Number, head: String, repoPath: String) async throws {
+    func merge(number: PullRequest.Number, head: GitCommit.SHA, repoPath: String) async throws {
         _ = try await run(AutoMerge.mergeArguments(number: number, head: head), in: repoPath)
     }
 
     /// Removes the worktree and local branch with `work finish`, appending its
     /// output to `logFile`.
-    func finishWorktree(branch: String, repoPath: String, logFile: String) async throws {
-        let output = try await run(["work", "finish", branch], in: repoPath)
+    func finishWorktree(branch: GitBranch.Name, repoPath: String, logFile: String) async throws {
+        let output = try await run(["work", "finish", branch.rawValue], in: repoPath)
         if !FileManager.default.fileExists(atPath: logFile) {
             FileManager.default.createFile(atPath: logFile, contents: nil)
         }
@@ -400,7 +408,7 @@ actor PullRequestListing {
     private var all: Result<[PullRequest], Error>?
     private var open: Result<[PullRequest], Error>?
     /// The heads of base branches on the remote, fetched once each.
-    private var remoteHeads: [String: String?] = [:]
+    private var remoteHeads: [GitBranch.Name: GitCommit.SHA?] = [:]
 
     init(repoPath: String, checker: PullRequestChecker = PullRequestChecker(), withChecks: Bool = false) {
         self.repoPath = repoPath
@@ -410,7 +418,7 @@ actor PullRequestListing {
 
     /// The pull requests opened from `branch`. Open ones come with their
     /// reviews and head commits.
-    func pullRequests(branch: String) async throws -> [PullRequest] {
+    func pullRequests(branch: GitBranch.Name) async throws -> [PullRequest] {
         let mine = try await allPullRequests().filter { $0.headRefName == branch }
         guard mine.contains(where: { $0.state == .open }) else { return mine }
         if open == nil {
@@ -429,16 +437,17 @@ actor PullRequestListing {
     /// The head of `branch` on `origin`, fetched first, so it is as new as
     /// the pull requests. Nil when git fails. Git asks no GitHub API, so the
     /// rate limits do not apply.
-    func remoteHead(of branch: String) -> String? {
+    func remoteHead(of branch: GitBranch.Name) -> GitCommit.SHA? {
         if let head = remoteHeads[branch] { return head }
-        let head = Git.run(["fetch", "--quiet", "origin", branch], in: repoPath)
+        let head = Git.run(["fetch", "--quiet", "origin", branch.rawValue], in: repoPath)
             .flatMap { _ in Git.run(["rev-parse", "--verify", "--quiet", "refs/remotes/origin/\(branch)^{commit}"], in: repoPath) }
+            .map { GitCommit.SHA(rawValue: $0) }
         remoteHeads[branch] = head
         return head
     }
 
     /// Forgets the head of `branch`, after the daemon pushed to it.
-    func forgetRemoteHead(of branch: String) {
+    func forgetRemoteHead(of branch: GitBranch.Name) {
         remoteHeads[branch] = nil
     }
 

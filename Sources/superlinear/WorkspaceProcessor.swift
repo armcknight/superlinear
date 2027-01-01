@@ -84,7 +84,7 @@ struct WorkspaceProcessor: Sendable {
             let viewer = try await daemon.viewerId(workspace: workspace, client: client)
             let hits = try await client.ownerComments(viewer: viewer, since: since)
             let found = CommentTriage.found(
-                hits, teamIds: workspace.watchedTeams, backfill: backfill,
+                hits, teamIds: workspace.teamIds, backfill: backfill,
                 excluded: backfill ? await daemon.issuesWithOldRule(workspace: workspace.name) : [])
             for line in found.skipped { await logOnce(line) }
             inputs.found = found.issueIds
@@ -351,7 +351,7 @@ struct WorkspaceProcessor: Sendable {
                 teamId = try await client.proposalTeamId(teamIds: workspace.teamIds)
                 issueId = nil
             } else {
-                let issue = try await client.editableIssue(id: LinearIssue.ID(rawValue: pending.issueId))
+                let issue = try await client.editableIssue(id: pending.issueId)
                 (teamId, issueId) = (issue.teamId, issue.id)
             }
         } catch {
@@ -484,18 +484,18 @@ struct WorkspaceProcessor: Sendable {
     /// stopped before the daemon could pause them, each in its worktree's
     /// latest Claude session when it has one.
     private func requeueStoppedAtUsageLimit(
-        issues: [LinearIssueStatus], pullRequests: [PullRequest], tracked: Set<String>, repoPath: String
+        issues: [LinearIssueStatus], pullRequests: [PullRequest], tracked: Set<LinearIssue.ID>, repoPath: String
     ) async {
         let runner = AgentRunner()
         let now = Date()
         let stopped = StartedIssueSweep.stoppedAtUsageLimit(
             issues: issues, pullRequests: pullRequests,
             processed: await daemon.processedIssueIds(workspace: workspace.name),
-            tracked: Set(tracked.map(LinearIssue.ID.init(rawValue:)))
+            tracked: tracked
         ) { runner.usageLimitHit(identifier: $0, now: now) != nil }
         for issue in stopped {
             guard await daemon.claimUsageLimitRecovery(
-                issueId: LinearIssue.ID(rawValue: issue.id), logModified: runner.agentLogModified(identifier: issue.identifier))
+                issueId: issue.id, logModified: runner.agentLogModified(identifier: issue.identifier))
             else { continue }
             let session = FollowUpFile.worktree(branch: issue.branchName, repoPath: repoPath)
                 .flatMap(runner.latestClaudeSession(inWorktree:))
@@ -507,22 +507,22 @@ struct WorkspaceProcessor: Sendable {
     /// request, and not at the usage limit, before the daemon recorded such
     /// issues itself, so the owner's comments on them start an agent. Their
     /// comments count from when they were started.
-    private func recordEndedWithoutPullRequest(issues: [LinearIssueStatus], pullRequests: [PullRequest], tracked: Set<String>) async {
+    private func recordEndedWithoutPullRequest(issues: [LinearIssueStatus], pullRequests: [PullRequest], tracked: Set<LinearIssue.ID>) async {
         let runner = AgentRunner()
         let now = Date()
         let ended = StartedIssueSweep.endedWithoutPullRequest(
             issues: issues, pullRequests: pullRequests,
             processed: await daemon.processedIssueIds(workspace: workspace.name),
-            tracked: Set(tracked.map(LinearIssue.ID.init(rawValue:))).union(await daemon.endedAgentIds(workspace: workspace.name))
+            tracked: tracked.union(await daemon.endedAgentIds(workspace: workspace.name))
         ) { runner.usageLimitHit(identifier: $0, now: now) != nil }
         let client = LinearClient(apiKey: workspace.apiKey)
         for issue in ended {
             await daemon.recordEndedAgent(
                 EndedAgent(
-                    issueId: LinearIssue.ID(rawValue: issue.id), identifier: issue.identifier, branchName: issue.branchName,
+                    issueId: issue.id, identifier: issue.identifier, branchName: issue.branchName,
                     startedAt: issue.startedAt),
                 workspace: workspace.name)
-            await addNeedsHuman(to: LinearIssue.ID(rawValue: issue.id), identifier: issue.identifier, client: client)
+            await addNeedsHuman(to: issue.id, identifier: issue.identifier, client: client)
         }
     }
 
@@ -604,7 +604,7 @@ struct WorkspaceProcessor: Sendable {
     }
 
     /// Attaches each pull request not yet linked to the issue in Linear.
-    private func link(_ pullRequests: [PullRequest], issueId: String, identifier: LinearIssue.Identifier, client: LinearClient) async {
+    private func link(_ pullRequests: [PullRequest], issueId: LinearIssue.ID, identifier: LinearIssue.Identifier, client: LinearClient) async {
         let linked = await daemon.linkedPullRequests(issueId: issueId, workspace: workspace.name)
         for pullRequest in pullRequests where !linked.contains(pullRequest.url) {
             do {
@@ -718,13 +718,13 @@ struct WorkspaceProcessor: Sendable {
                 if AgentRunner().usageLimitHit(identifier: pending.identifier, now: Date()) == nil {
                     await daemon.recordEndedAgent(
                         EndedAgent(
-                            issueId: LinearIssue.ID(rawValue: pending.issueId), identifier: pending.identifier,
+                            issueId: pending.issueId, identifier: pending.identifier,
                             branchName: pending.branchName, startedAt: pending.reviewsHandledThrough),
                         workspace: workspace.name)
                     // A GitHub issue has no Linear issue to label.
                     if pending.gitHubIssue == nil {
                         await addNeedsHuman(
-                            to: LinearIssue.ID(rawValue: pending.issueId), identifier: pending.identifier, client: client)
+                            to: pending.issueId, identifier: pending.identifier, client: client)
                     }
                 }
             }
@@ -753,13 +753,13 @@ struct WorkspaceProcessor: Sendable {
         let repoPath = listing.repoPath
         let lower: [PullRequest]
         do {
-            lower = try await listing.pullRequests(branch: stack.branch.rawValue)
+            lower = try await listing.pullRequests(branch: stack.branch)
         } catch {
             _ = await pausedForRateLimit(error, repoPath: repoPath)
             return .unchanged
         }
-        let defaultBranch = GitBranch.Name(rawValue: Git.defaultBranch(in: repoPath) ?? "main")
-        let lowerHead = await listing.remoteHead(of: stack.branch.rawValue).map { GitCommit.SHA(rawValue: $0) }
+        let defaultBranch = Git.defaultBranch(in: repoPath) ?? "main"
+        let lowerHead = await listing.remoteHead(of: stack.branch)
         let action = Stacking.action(
             for: stack, pullRequest: pullRequest, lower: lower, lowerHead: lowerHead, defaultBranch: defaultBranch)
         let checker = listing.checker
@@ -782,8 +782,8 @@ struct WorkspaceProcessor: Sendable {
             }
             // The next pull request down, or none on the default branch.
             var next: StackBase?
-            if base != defaultBranch, let below = await daemon.pendingMerge(branch: base.rawValue, workspace: workspace.name),
-               let lowerPullRequest = try? await listing.pullRequests(branch: base.rawValue).first(where: { $0.state == .open }) {
+            if base != defaultBranch, let below = await daemon.pendingMerge(branch: base, workspace: workspace.name),
+               let lowerPullRequest = try? await listing.pullRequests(branch: base).first(where: { $0.state == .open }) {
                 next = StackBase(
                     identifier: below.identifier, branch: base, number: lowerPullRequest.number, url: lowerPullRequest.url,
                     depth: below.stackDepth, baseHead: nil, drafted: stack.drafted)
@@ -865,12 +865,12 @@ struct WorkspaceProcessor: Sendable {
             await record(stack, baseHead: baseHead)
             return .unchanged
         case .conflicted:
-            guard let head = pullRequest.headRefOid, let baseHead = await listing.remoteHead(of: base.rawValue) else { return .unchanged }
+            guard let head = pullRequest.headRefOid, let baseHead = await listing.remoteHead(of: base) else { return .unchanged }
             let attempt = ConflictAttempt(head: head, base: baseHead)
             // The watch after the agent keeps following the same base, which
             // the agent merges in; the base's head is taken as merged, so
             // that one that keeps conflicting is not retried each poll.
-            await record(stack, baseHead: GitCommit.SHA(rawValue: baseHead))
+            await record(stack, baseHead: baseHead)
             guard attempt != pending.conflictAttempt else {
                 await logOnce("\(pending.identifier)'s branch still conflicts with \(base) after an agent tried; "
                     + "waiting for either branch to move: \(pullRequest.url)")
@@ -878,7 +878,7 @@ struct WorkspaceProcessor: Sendable {
             }
             log("  \(base) conflicts with \(pending.branchName); queuing an agent to resolve it")
             await daemon.enqueueConflictResolution(
-                of: pending, pullRequest: pullRequest, baseBranch: base.rawValue, attempt: attempt, workspace: workspace)
+                of: pending, pullRequest: pullRequest, baseBranch: base, attempt: attempt, workspace: workspace)
             return .conflicted
         }
     }
@@ -929,7 +929,7 @@ struct WorkspaceProcessor: Sendable {
         let logModified = runner.agentLogModified(identifier: pending.identifier)
         if runner.usageLimitHit(identifier: pending.identifier, now: Date()) != nil,
            PullRequestReview.stoppedAtUsageLimit(reviews, by: login, logWrittenAt: logModified),
-           await daemon.claimUsageLimitRecovery(issueId: LinearIssue.ID(rawValue: pending.issueId), logModified: logModified) {
+           await daemon.claimUsageLimitRecovery(issueId: pending.issueId, logModified: logModified) {
             log("\(pending.identifier)'s last agent stopped at the Claude usage limit; queuing its reviews on \(pullRequest.url) again")
             await daemon.enqueueReview(of: pending, pullRequest: pullRequest, workspace: workspace, comments: linear)
             return .queued
@@ -1022,7 +1022,7 @@ struct WorkspaceProcessor: Sendable {
         case skipped
         /// It keeps the turn: brought up to date, pushed to `head`, and
         /// waiting for CI.
-        case updated(head: String)
+        case updated(head: GitCommit.SHA)
         /// It keeps the turn: its merge was refused, and is tried again next
         /// poll.
         case waiting
@@ -1034,7 +1034,7 @@ struct WorkspaceProcessor: Sendable {
     /// otherwise merges the default branch into it, with a merge commit,
     /// and pushes, for CI to run on the two together. A conflict goes to a
     /// conflict agent.
-    private func takeTurn(_ candidate: AutoMerge.Candidate, defaultBranch: String, listing: PullRequestListing) async -> TurnOutcome {
+    private func takeTurn(_ candidate: AutoMerge.Candidate, defaultBranch: GitBranch.Name, listing: PullRequestListing) async -> TurnOutcome {
         let pending = candidate.pending
         let pullRequest = candidate.pullRequest
         let repoPath = listing.repoPath
@@ -1044,13 +1044,13 @@ struct WorkspaceProcessor: Sendable {
             return .skipped
         }
         // The up-to-date check and the merge must be of the commit CI passed on.
-        guard Git.run(["rev-parse", "HEAD"], in: worktree) == head else {
-            await logOnce("Cannot merge \(pending.identifier)'s \(pullRequest.url): its worktree is not at the pull request's head \(head.prefix(7))")
+        guard Git.run(["rev-parse", "HEAD"], in: worktree) == head.rawValue else {
+            await logOnce("Cannot merge \(pending.identifier)'s \(pullRequest.url): its worktree is not at the pull request's head \(head.short)")
             return .skipped
         }
         let outcome: Stacking.MergeOutcome
         do {
-            outcome = try Stacking.mergeBase(GitBranch.Name(rawValue: defaultBranch), into: pending.branchName, worktree: worktree)
+            outcome = try Stacking.mergeBase(defaultBranch, into: pending.branchName, worktree: worktree)
         } catch {
             await logOnce("Could not bring \(pending.identifier)'s \(pullRequest.url) up to date with \(defaultBranch): \(error)")
             return .skipped
@@ -1064,7 +1064,7 @@ struct WorkspaceProcessor: Sendable {
                 await logOnce("Could not merge \(pending.identifier)'s \(pullRequest.url): \(error)")
                 return .waiting
             }
-            log("Merged \(pending.identifier)'s \(pullRequest.url) at \(head.prefix(7))")
+            log("Merged \(pending.identifier)'s \(pullRequest.url) at \(head.short)")
             await daemon.recordActivity(
                 ActivityEvent(time: Date(), kind: .autoMerged, identifier: pending.identifier, detail: pullRequest.url),
                 workspace: workspace.name)
@@ -1076,7 +1076,7 @@ struct WorkspaceProcessor: Sendable {
             await daemon.recordActivity(
                 ActivityEvent(time: Date(), kind: .updatedForMerge, identifier: pending.identifier, detail: pullRequest.url),
                 workspace: workspace.name)
-            return .updated(head: newHead.rawValue)
+            return .updated(head: newHead)
         case .conflicted:
             guard let baseHead = await listing.remoteHead(of: defaultBranch) else { return .skipped }
             let attempt = ConflictAttempt(head: head, base: baseHead)

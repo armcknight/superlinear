@@ -77,8 +77,10 @@ The run — issue, branch, session ID, and the process running it — is kept in
 When the agent exits, the issue waits in the state file for its pull request. Each poll runs `gh pr list --head <branch> --state all` in the repository for every waiting issue:
 
 - **Merged:** see [The merge and completion](#merge).
-- **Open:** the next poll checks again — unless you have reviewed it or commented on it, or it conflicts with its base branch. See [Reviews](#reviews) and [Conflicts](#conflicts).
+- **Open**, or in a state GitHub added after this build: the next poll checks again — unless you have reviewed it or commented on it, or it conflicts with its base branch. See [Reviews](#reviews) and [Conflicts](#conflicts).
 - **Closed without a merge**, or **no pull request:** the daemon logs it and stops watching. The worktree stays for you to inspect. If there is no pull request, and the agent did not stop at the [Claude usage limit](#claude-usage-limit), your next comment on the issue brings an agent back: see [Comments in Linear](#linear-comments).
+
+<a id="values-added-later"></a>A value that GitHub or Linear adds after this build, such as a new pull request state, workflow run status or conclusion, Linear state type or relation type, does not fail the poll or the query that reads it. superlinear reads it as not known, and does nothing that the value could make wrong: a pull request in such a state counts as open, so its branch is not stale and its issue is not completed; an issue in such a state counts as open, and a proposal that waits on it stays unanswered; a relation of such a type is left out of the [planning job's](planning.md#daily-planning) context.
 
 Each poll also attaches the pull requests opened from an issue's branch to the issue in Linear, from the first poll after the pull request is opened, so the link is there whether or not Linear's GitHub integration is set up for the repository.
 

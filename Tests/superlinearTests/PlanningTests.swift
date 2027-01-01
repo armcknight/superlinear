@@ -49,7 +49,7 @@ private actor FakeLinear: PlanningReading, LinearWriting {
     func editableIssue(id: LinearIssue.ID) async throws -> EditableIssue {
         guard let issue = issues.first(where: { $0.id == id }) else { throw LinearClientError.apiError(["Entity not found"]) }
         return EditableIssue(
-            id: issue.id, identifier: issue.identifier.rawValue, description: issue.description, updatedAt: issue.updatedAt,
+            id: issue.id, identifier: issue.identifier, description: issue.description, updatedAt: issue.updatedAt,
             labels: issue.labels.map(\.rawValue), stateType: issue.stateType, teamId: issue.teamId)
     }
 
@@ -70,7 +70,7 @@ private actor FakeLinear: PlanningReading, LinearWriting {
     func closeIssue(id: LinearIssue.ID) async throws -> JSONValue { written("close \(id)") }
     func promoteIssue(id: LinearIssue.ID) async throws -> JSONValue { written("promote \(id)") }
 
-    func createRelation(issueId: LinearIssue.ID, relatedIssueId: LinearIssue.ID, type: String) async throws -> JSONValue {
+    func createRelation(issueId: LinearIssue.ID, relatedIssueId: LinearIssue.ID, type: LinearRelationType) async throws -> JSONValue {
         written("relate \(issueId) \(type) \(relatedIssueId)")
     }
 
@@ -436,7 +436,7 @@ struct PlanningTests {
             item("addRelation") { $0.issue = "SPL-1"; $0.relatedIssue = "SPL-1"; $0.relationType = "related" },
             item("addRelation") { $0.issue = "SPL-1"; $0.relatedIssue = "SPL-3"; $0.relationType = "friends" },
         ])
-        #expect(result.drafts.map(\.payload) == [.addRelation(relatedIssueId: "issue-2", type: "blocks")])
+        #expect(result.drafts.map(\.payload) == [.addRelation(relatedIssueId: "issue-2", type: .blocks)])
         #expect(result.drafts.first?.target == .issue("issue-1", name: "SPL-1"))
         #expect(result.refused.count == 3)
         #expect(result.refused[0].contains("exists already"))

@@ -31,7 +31,7 @@ enum DuplicateCandidate: Sendable, Equatable {
     /// How the agent names it.
     var key: Key {
         switch self {
-        case .issue(let match): Key(rawValue: match.identifier)
+        case .issue(let match): Key(rawValue: match.identifier.rawValue)
         case .proposal(let proposal): Key(rawValue: "proposal-\(proposal.id.rawValue.prefix(8))")
         }
     }
@@ -54,7 +54,7 @@ enum DuplicateCandidate: Sendable, Equatable {
     var possible: PossibleDuplicate {
         switch self {
         case .issue(let match):
-            PossibleDuplicate(name: match.identifier, title: match.title, url: match.url)
+            PossibleDuplicate(name: match.identifier.rawValue, title: match.title, url: match.url)
         case .proposal(let proposal):
             PossibleDuplicate(
                 name: "proposal \(proposal.id.rawValue.prefix(8))", title: title, url: nil,
@@ -80,7 +80,7 @@ enum DuplicateCandidate: Sendable, Equatable {
             if proposal.status == .pending, let post = proposal.post, post.isIssue {
                 issueIds.insert(post.issueId)
                 candidates.append(.issue(IssueMatch(
-                    id: post.issueId, identifier: post.issueIdentifier ?? post.issueId.rawValue,
+                    id: post.issueId, identifier: post.issueIdentifier ?? LinearIssue.Identifier(rawValue: post.issueId.rawValue),
                     title: ProposalForm.issueTitle(proposal), description: DuplicateCandidate.proposal(proposal).description,
                     url: post.url)))
             } else if proposal.post == nil || proposal.status == .rejected {
@@ -282,7 +282,7 @@ enum IssueMerge {
     static func draft(merging proposal: Proposal, text: String, into issue: EditableIssue) -> ProposalDraft {
         ProposalDraft(
             payload: edit(issue, adding: section(title: ProposalForm.issueTitle(proposal), added: text)),
-            target: .issue(issue.id, name: issue.identifier),
+            target: .issue(issue.id, name: issue.identifier.rawValue),
             reason: "The proposed issue \"\(ProposalForm.issueTitle(proposal))\" was marked a duplicate of \(issue.identifier); "
                 + "this adds what it says to \(issue.identifier)",
             source: proposal.source,

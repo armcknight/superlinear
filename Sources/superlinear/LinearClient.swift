@@ -2,19 +2,20 @@ import Foundation
 import Tagged
 
 /// The type of a Linear workflow state. Every state a team defines has one.
-/// A type Linear adds later decodes as `unknown`, so it does not fail the
-/// query that reads it.
-enum LinearStateType: String, Codable, Sendable, CaseIterable {
-    case triage, backlog, unstarted, started, completed, canceled, duplicate, unknown
-
-    init(from decoder: Decoder) throws {
-        let raw = try decoder.singleValueContainer().decode(String.self)
-        self = LinearStateType(rawValue: raw) ?? .unknown
-    }
+/// A type Linear adds later decodes as nil, so it does not fail the query
+/// that reads it.
+enum LinearStateType: String, ExternalEnum, CaseIterable {
+    case triage, backlog, unstarted, started, completed, canceled, duplicate
 
     /// The types of states an issue is done in, whether it was done, given
     /// up or found to repeat another.
     static let closed: [LinearStateType] = [.completed, .canceled, .duplicate]
+
+    /// Whether `type` is one of the `closed` types; a type this build does
+    /// not know, nil, is not.
+    static func isClosed(_ type: LinearStateType?) -> Bool {
+        type.map(closed.contains) ?? false
+    }
 }
 
 /// An issue an agent may start on. The fields after `team` decide whether
@@ -28,7 +29,7 @@ struct LinearIssue: Codable, Sendable, Equatable {
     let id: ID
     let identifier: Identifier
     let title: String
-    let branchName: String
+    let branchName: GitBranch.Name
     let createdAt: Date
     let team: Team
     var state: LinearIssueStatus.State? = nil
@@ -43,8 +44,8 @@ struct LinearIssue: Codable, Sendable, Equatable {
     var inverseRelations: Relations? = nil
 
     struct Team: Codable, Sendable, Equatable {
-        let id: String
-        let key: String
+        let id: LinearTeam.ID
+        let key: LinearTeam.Key
     }
 
     struct Ranked: Codable, Sendable, Equatable {
@@ -63,8 +64,8 @@ struct LinearIssue: Codable, Sendable, Equatable {
         let nodes: [Relation]
 
         struct Relation: Codable, Sendable, Equatable {
-            /// `blocks`, `duplicate`, `related` or `similar`.
-            let type: String
+            /// Nil for a type this build does not know.
+            let type: LinearRelationType?
             let issue: Related
         }
 
@@ -74,7 +75,8 @@ struct LinearIssue: Codable, Sendable, Equatable {
             let state: Kind
 
             struct Kind: Codable, Sendable, Equatable {
-                let type: String
+                /// Nil for a type this build does not know.
+                let type: LinearStateType?
             }
         }
     }
@@ -85,7 +87,7 @@ struct LinearIssue: Codable, Sendable, Equatable {
     /// completed nor canceled.
     var openBlockers: [LinearIssue.Identifier] {
         (inverseRelations?.nodes ?? [])
-            .filter { $0.type == "blocks" && !LinearStateType.closed.map(\.rawValue).contains($0.issue.state.type) }
+            .filter { $0.type == .blocks && !LinearStateType.isClosed($0.issue.state.type) }
             .map(\.issue.identifier)
     }
 }
@@ -138,8 +140,9 @@ extension LinearIssue {
 
 /// The types of relation between two issues, as Linear's `IssueRelationType`.
 /// `blocks` and `duplicate` go one way: the issue blocks, or is the duplicate
-/// of, the related one. The others go both ways.
-enum LinearRelationType: String, Codable, Sendable, CaseIterable {
+/// of, the related one. The others go both ways. A type Linear adds later
+/// decodes as nil.
+enum LinearRelationType: String, ExternalEnum, CaseIterable {
     case blocks, duplicate, related, similar
 
     var isDirected: Bool { self == .blocks || self == .duplicate }
@@ -166,26 +169,30 @@ enum ClaudeSession {
     typealias ID = Tagged<ClaudeSession, String>
 }
 
+extension Tagged where Tag == ClaudeSession, RawValue == String {
+    /// A new session ID, for a session the daemon starts and may resume.
+    static func random() -> Self { Self(rawValue: UUID().uuidString.lowercased()) }
+}
+
 /// An issue the daemon has already processed, as `superlinear status` reports
 /// it: where it stands in Linear, and the branch its pull request comes from.
 struct LinearIssueStatus: Codable, Sendable, Equatable {
-    let id: String
+    let id: LinearIssue.ID
     let identifier: LinearIssue.Identifier
     let title: String
-    let branchName: String
+    let branchName: GitBranch.Name
     let state: State
     /// When the issue last moved into a started state, when the query asked.
     var startedAt: Date? = nil
 
     struct State: Codable, Sendable, Equatable {
-        let name: String
-        /// One of Linear's workflow state types: `triage`, `backlog`,
-        /// `unstarted`, `started`, `completed` or `canceled`.
-        let type: String
+        let name: LinearState.Name
+        /// Nil for a type this build does not know.
+        let type: LinearStateType?
     }
 
-    var isCompleted: Bool { state.type == "completed" }
-    var isClosed: Bool { LinearStateType.closed.map(\.rawValue).contains(state.type) }
+    var isCompleted: Bool { state.type == .completed }
+    var isClosed: Bool { LinearStateType.isClosed(state.type) }
 }
 
 enum LinearClientError: Error {
@@ -199,7 +206,7 @@ struct LinearClient: Sendable {
 
     /// Open issues whose state type is one of `states`, whenever created,
     /// optionally filtered by team.
-    func fetchReadyIssues(states: [LinearStateType], teamIds: [String]) async throws -> [LinearIssue] {
+    func fetchReadyIssues(states: [LinearStateType], teamIds: [LinearTeam.ID]) async throws -> [LinearIssue] {
         let states = states.map(\.rawValue)
         if teamIds.isEmpty {
             return try await fetchAll(.readyIssues, variables: [.states: states])
@@ -252,14 +259,14 @@ struct LinearClient: Sendable {
 
     /// Issues in a started state, such as In Progress or In Review, optionally
     /// filtered by team.
-    func fetchStartedIssues(teamIds: [String]) async throws -> [LinearIssueStatus] {
+    func fetchStartedIssues(teamIds: [LinearTeam.ID]) async throws -> [LinearIssueStatus] {
         if teamIds.isEmpty {
             return try await fetchAll(.startedIssues, variables: [:])
         }
         return try await fetchAll(.startedIssuesInTeams, variables: [.teamIds: teamIds])
     }
 
-    func fetchNewIssues(since: Date, teamIds: [String]) async throws -> [LinearIssue] {
+    func fetchNewIssues(since: Date, teamIds: [LinearTeam.ID]) async throws -> [LinearIssue] {
         let formatter = ISO8601DateFormatter()
         var variables: [LinearVariable: Any] = [
             .after: [LinearVariable.gt: formatter.string(from: since)]
@@ -272,7 +279,7 @@ struct LinearClient: Sendable {
 
     /// The issues with these IDs, 50 IDs to a request so no request grows
     /// with the number of issues processed.
-    func fetchIssues(ids: [String]) async throws -> [LinearIssueStatus] {
+    func fetchIssues(ids: [LinearIssue.ID]) async throws -> [LinearIssueStatus] {
         var issues: [LinearIssueStatus] = []
         for start in stride(from: 0, to: ids.count, by: 50) {
             let batch = Array(ids[start..<min(start + 50, ids.count)])
@@ -308,25 +315,25 @@ struct LinearClient: Sendable {
     /// Moves the issue to its team's first completed state. Returns false,
     /// changing nothing, when the issue is already completed or canceled, as
     /// Linear's GitHub integration may have done on the merge.
-    func completeIssue(id: String) async throws -> Bool {
-        try await move(id: id, toFirst: "completed", unlessIn: ["completed", "canceled", "duplicate"]) != nil
+    func completeIssue(id: LinearIssue.ID) async throws -> Bool {
+        try await move(id: id, toFirst: .completed, unlessIn: [.completed, .canceled, .duplicate]) != nil
     }
 
     /// Moves the issue to its team's first started state, such as In
     /// Progress. Returns false, changing nothing, when the issue is already
     /// started, completed or canceled.
-    func startIssue(id: String) async throws -> Bool {
-        try await move(id: id, toFirst: "started", unlessIn: ["started", "completed", "canceled", "duplicate"]) != nil
+    func startIssue(id: LinearIssue.ID) async throws -> Bool {
+        try await move(id: id, toFirst: .started, unlessIn: [.started, .completed, .canceled, .duplicate]) != nil
     }
 
     /// Moves the issue to its team's first state of type `type`, unless its
     /// state type is one of `skipped`, and returns Linear's whole answer, or
     /// nil when it changed nothing.
-    func move(id: String, toFirst type: String, unlessIn skipped: Set<String> = []) async throws -> JSONValue? {
+    func move(id: LinearIssue.ID, toFirst type: LinearStateType, unlessIn skipped: Set<LinearStateType> = []) async throws -> JSONValue? {
         let issue = try await execute(
             .issueState, variables: [.id: id, .type: type], as: LinearQuery.IssueStateData.self
         ).issue
-        guard !skipped.contains(issue.state.type) else { return nil }
+        guard !(issue.state.type.map(skipped.contains) ?? false) else { return nil }
         guard let target = issue.team.states.nodes.min(by: { $0.position < $1.position }) else {
             throw LinearClientError.apiError(["The issue's team has no \(type) state"])
         }
@@ -335,7 +342,7 @@ struct LinearClient: Sendable {
 
     /// Attaches `url` to the issue. Linear keeps one attachment per URL on an
     /// issue, so linking a URL twice changes nothing.
-    func linkURL(issueId: String, url: String, title: String) async throws {
+    func linkURL(issueId: LinearIssue.ID, url: String, title: String) async throws {
         try await mutate(
             .linkURL, variables: [.issueId: issueId, .url: url, .title: title], field: .attachmentLinkURL
         )
@@ -363,11 +370,11 @@ struct LinearClient: Sendable {
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
             throw LinearClientError.apiError(["The upload of \(attachment.title) answered \(http.statusCode)"])
         }
-        try await linkURL(issueId: issueId.rawValue, url: upload.assetUrl, title: attachment.title)
+        try await linkURL(issueId: issueId, url: upload.assetUrl, title: attachment.title)
     }
 
     /// The URLs attached to the issue.
-    func attachmentURLs(issueId: String) async throws -> Set<String> {
+    func attachmentURLs(issueId: LinearIssue.ID) async throws -> Set<String> {
         let data = try await execute(.attachments, variables: [.id: issueId], as: LinearQuery.AttachmentsData.self)
         return Set(data.issue.attachments.nodes.map(\.url))
     }
@@ -383,8 +390,8 @@ struct LinearClient: Sendable {
 
     /// The team for proposals that belong to no issue: the workspace's first
     /// configured team, or else the first Linear lists.
-    func proposalTeamId(teamIds: [String]) async throws -> LinearTeam.ID {
-        if let first = teamIds.first { return LinearTeam.ID(rawValue: first) }
+    func proposalTeamId(teamIds: [LinearTeam.ID]) async throws -> LinearTeam.ID {
+        if let first = teamIds.first { return first }
         let teams = try await execute(.firstTeam, variables: [:], as: LinearQuery.TeamsData.self).teams.nodes
         guard let team = teams.first else { throw LinearClientError.invalidResponse }
         return team.id
@@ -439,12 +446,17 @@ struct LinearClient: Sendable {
     }
 
     /// The variables as JSON takes them, with each name, also in the inputs
-    /// and filters nested in them, spelled out.
+    /// and filters nested in them, spelled out, and each tagged ID or enum
+    /// case as its raw value.
     static func encoded(_ value: Any) -> Any {
         if let variables = value as? [LinearVariable: Any] {
             return Dictionary(uniqueKeysWithValues: variables.map { ($0.key.rawValue, encoded($0.value)) })
         }
         if let values = value as? [Any] { return values.map(encoded) }
+        if let raw = value as? any RawRepresentable { return encoded(rawValue(of: raw)) }
         return value
+    }
+
+    private static func rawValue<T: RawRepresentable>(of value: T) -> Any { value.rawValue
     }
 }

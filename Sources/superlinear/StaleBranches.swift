@@ -10,7 +10,7 @@ struct StaleBranch: Sendable, Equatable {
         case noPullRequest
     }
 
-    let branch: String
+    let branch: GitBranch.Name
     let reason: Reason
     let hasWorktree: Bool
     let lastCommit: Date?
@@ -18,7 +18,7 @@ struct StaleBranch: Sendable, Equatable {
     /// those made after its head; otherwise those no remote branch has.
     var unpushedCommits: Int
     /// The pull request's head commit, if it has a pull request.
-    var pullRequestHead: String? = nil
+    var pullRequestHead: GitCommit.SHA? = nil
 
     /// Merged first, then closed, then those without a pull request.
     var rank: Int {
@@ -48,7 +48,7 @@ struct StaleBranch: Sendable, Equatable {
 
 enum StaleBranches {
     struct LocalBranch: Sendable, Equatable {
-        let name: String
+        let name: GitBranch.Name
         let lastCommit: Date?
         /// The worktree it is checked out in, if any.
         let worktree: String?
@@ -60,15 +60,15 @@ enum StaleBranches {
     /// under `worktreesRoot`, where `work start` makes them, as one without
     /// may be work of your own.
     static func find(
-        branches: [LocalBranch], pullRequests: [PullRequest], protected: Set<String>, inFlight: Set<String>,
+        branches: [LocalBranch], pullRequests: [PullRequest], protected: Set<GitBranch.Name>, inFlight: Set<GitBranch.Name>,
         worktreesRoot: String
     ) -> [StaleBranch] {
         branches.compactMap { branch -> StaleBranch? in
             guard !protected.contains(branch.name), !inFlight.contains(branch.name) else { return nil }
             let reason: StaleBranch.Reason
-            var head: String?
+            var head: GitCommit.SHA?
             switch PullRequest.best(for: branch.name, among: pullRequests) {
-            case let pullRequest? where pullRequest.state == .open: return nil
+            case let pullRequest? where pullRequest.mayBeOpen: return nil
             case let pullRequest? where pullRequest.state == .merged:
                 reason = .merged(pullRequest.number)
                 head = pullRequest.headRefOid
@@ -84,7 +84,7 @@ enum StaleBranches {
                 lastCommit: branch.lastCommit, unpushedCommits: 0, pullRequestHead: head
             )
         }.sorted { a, b in
-            a.rank == b.rank ? a.branch.localizedStandardCompare(b.branch) == .orderedAscending : a.rank < b.rank
+            a.rank == b.rank ? a.branch.rawValue.localizedStandardCompare(b.branch.rawValue) == .orderedAscending : a.rank < b.rank
         }
     }
 
@@ -98,21 +98,21 @@ enum StaleBranches {
         let worktrees = worktreeBranches(Git.run(["worktree", "list", "--porcelain"], in: repoPath) ?? "")
         return refs.split(separator: "\n").map { line in
             let fields = line.split(separator: "\t", omittingEmptySubsequences: false)
-            let name = String(fields[0])
+            let name = GitBranch.Name(rawValue: String(fields[0]))
             let date = fields.count > 1 ? TimeInterval(fields[1]).map(Date.init(timeIntervalSince1970:)) : nil
             return LocalBranch(name: name, lastCommit: date, worktree: worktrees[name])
         }
     }
 
     /// Each checked-out branch's worktree, from `git worktree list --porcelain`.
-    static func worktreeBranches(_ porcelain: String) -> [String: String] {
-        var result: [String: String] = [:]
+    static func worktreeBranches(_ porcelain: String) -> [GitBranch.Name: String] {
+        var result: [GitBranch.Name: String] = [:]
         for block in porcelain.components(separatedBy: "\n\n") {
             var path: String?
-            var branch: String?
+            var branch: GitBranch.Name?
             for line in block.split(separator: "\n") {
                 if line.hasPrefix("worktree ") { path = String(line.dropFirst("worktree ".count)) }
-                if line.hasPrefix("branch refs/heads/") { branch = String(line.dropFirst("branch refs/heads/".count)) }
+                if line.hasPrefix("branch refs/heads/") { branch = GitBranch.Name(rawValue: String(line.dropFirst("branch refs/heads/".count))) }
             }
             if let path, let branch { result[branch] = path }
         }
@@ -121,11 +121,11 @@ enum StaleBranches {
 
     /// Branches never stale: the one checked out in the main checkout and the
     /// remote's default.
-    static func protectedBranches(repoPath: String) -> Set<String> {
-        var names: Set<String> = []
-        if let current = Git.run(["branch", "--show-current"], in: repoPath), !current.isEmpty { names.insert(current) }
+    static func protectedBranches(repoPath: String) -> Set<GitBranch.Name> {
+        var names: Set<GitBranch.Name> = []
+        if let current = Git.run(["branch", "--show-current"], in: repoPath), !current.isEmpty { names.insert(GitBranch.Name(rawValue: current)) }
         if let head = Git.run(["symbolic-ref", "--short", "refs/remotes/origin/HEAD"], in: repoPath) {
-            names.insert(String(head.dropFirst("origin/".count)))
+            names.insert(GitBranch.Name(rawValue: String(head.dropFirst("origin/".count))))
         }
         return names
     }
@@ -141,7 +141,7 @@ enum StaleBranches {
                 Git.run(["cat-file", "-e", "\(head)^{commit}"], in: repoPath).map { _ in head }
             }
             let arguments = known.map { ["rev-list", "--count", "\($0)..\(branch.branch)"] }
-                ?? ["rev-list", "--count", branch.branch, "--not", "--remotes"]
+                ?? ["rev-list", "--count", branch.branch.rawValue, "--not", "--remotes"]
             var counted = branch
             counted.unpushedCommits = Git.run(arguments, in: repoPath).flatMap { Int($0) } ?? 0
             return counted

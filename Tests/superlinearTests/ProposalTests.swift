@@ -57,7 +57,7 @@ private actor FakeLinear: LinearWriting {
     func closeIssue(id: LinearIssue.ID) async throws -> JSONValue { try written("close \(id)") }
     func promoteIssue(id: LinearIssue.ID) async throws -> JSONValue { try written("promote \(id)") }
 
-    func createRelation(issueId: LinearIssue.ID, relatedIssueId: LinearIssue.ID, type: String) async throws -> JSONValue {
+    func createRelation(issueId: LinearIssue.ID, relatedIssueId: LinearIssue.ID, type: LinearRelationType) async throws -> JSONValue {
         try written("relate \(issueId) \(type) \(relatedIssueId)")
     }
 
@@ -93,7 +93,7 @@ private func issue(
     updatedAt: Date = proposedAt
 ) -> EditableIssue {
     EditableIssue(
-        id: LinearIssue.ID(rawValue: id), identifier: id.uppercased(), description: description, updatedAt: updatedAt,
+        id: LinearIssue.ID(rawValue: id), identifier: .init(rawValue: id.uppercased()), description: description, updatedAt: updatedAt,
         labels: labels, stateType: state, teamId: "team"
     )
 }
@@ -155,7 +155,7 @@ struct TrustLevelTests {
     func autoAppliesNow() async throws {
         let linear = FakeLinear(issues: [issue()])
         let (relation, relationNow) = try stored(await engine(linear).screen(
-            draft(.addRelation(relatedIssueId: "i2", type: "blocks")), existing: []
+            draft(.addRelation(relatedIssueId: "i2", type: .blocks)), existing: []
         ))
         #expect(relationNow)
         #expect(relation.trust == .auto && relation.status == .pending)
@@ -170,7 +170,7 @@ struct TrustLevelTests {
         let linear = FakeLinear(issues: [issue()])
         let autonomy = Autonomy(overrides: [.addRelation: .never, .closeIssue: .auto])
         let relation = try await engine(linear, autonomy: autonomy)
-            .screen(draft(.addRelation(relatedIssueId: "i2", type: "blocks")), existing: [])
+            .screen(draft(.addRelation(relatedIssueId: "i2", type: .blocks)), existing: [])
         guard case .skip = relation else {
             Issue.record("A relation set to never was stored: \(relation)")
             return
@@ -253,7 +253,7 @@ struct ProposalDuplicateTests {
         let linear = FakeLinear(openMatches: [match("Make sync robust to network errors")])
         let (proposal, applyNow) = try stored(await engine(linear, duplicates: StubDuplicates(.duplicate(key: "SPL-9", added: "")))
             .screen(newIssue("Retry failed syncs", relatedTo: "i3"), existing: []))
-        #expect(proposal.payload == .addRelation(relatedIssueId: "i9", type: "related"))
+        #expect(proposal.payload == .addRelation(relatedIssueId: "i9", type: .related))
         #expect(proposal.target == .issue("i3"))
         #expect(applyNow)
     }
@@ -584,7 +584,7 @@ struct ProposalApplyTests {
         let linear = FakeLinear(issues: [issue(labels: ["superlinear: hands off"])])
         for payload in [
             ProposalPayload.editIssue(oldText: "", newText: "Note"), .closeIssue, .promoteIssue,
-            .addRelation(relatedIssueId: "i2", type: "related"),
+            .addRelation(relatedIssueId: "i2", type: .related),
         ] {
             let result = await engine(linear).apply(Proposal(draft(payload), trust: .auto))
             #expect(result.status == .rejected)
@@ -670,7 +670,7 @@ struct ProposalApplyTests {
         let now = Date(timeIntervalSince1970: 1_750_000_000)
 
         let applied = await engine(linear, audit: audit).apply(
-            Proposal(draft(.addRelation(relatedIssueId: "i2", type: "blocks")), trust: .auto), now: now
+            Proposal(draft(.addRelation(relatedIssueId: "i2", type: .blocks)), trust: .auto), now: now
         )
         // A change that was not made is not logged.
         await linear.setFailWrites(true)
@@ -720,7 +720,7 @@ struct ProposalStorageTests {
         #expect(String(decoding: try encoder.encode(target), as: UTF8.self) == #"{"id":"d1","kind":"document","name":"Plan"}"#)
         #expect(try JSONDecoder().decode(ProposalTarget.self, from: encoder.encode(target)) == target)
 
-        let payload = ProposalPayload.addRelation(relatedIssueId: "i2", type: "blocks")
+        let payload = ProposalPayload.addRelation(relatedIssueId: "i2", type: .blocks)
         let json = String(decoding: try encoder.encode(payload), as: UTF8.self)
         #expect(json.contains(#""relatedIssueId":"i2""#))
     }

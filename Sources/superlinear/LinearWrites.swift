@@ -22,7 +22,7 @@ extension LinearClient: LinearWriting {
             .similarIssues, variables: [.term: title, .teamId: teamId.rawValue], as: LinearQuery.SimilarIssuesData.self
         ).searchIssues.nodes
         return nodes
-            .filter { !LinearStateType.closed.contains($0.state.type) }
+            .filter { !LinearStateType.isClosed($0.state.type) }
             .map { IssueMatch(id: $0.id, identifier: $0.identifier, title: $0.title, description: $0.description ?? "", url: $0.url) }
     }
 
@@ -45,7 +45,11 @@ extension LinearClient: LinearWriting {
         let team = try await execute(.teamStates, variables: [.id: id.rawValue], as: LinearQuery.TeamStatesData.self).team
         return TeamStates(
             triageEnabled: team.triageEnabled,
-            states: team.states.nodes.map { TeamStates.State(id: $0.id, type: $0.type, position: $0.position) })
+            // A state of a type this build does not know is not one a new
+            // issue goes to.
+            states: team.states.nodes.compactMap { state in
+                state.type.map { TeamStates.State(id: state.id, type: $0, position: state.position) }
+            })
     }
 
     func enableTriage(teamId: LinearTeam.ID) async throws {
@@ -65,7 +69,7 @@ extension LinearClient: LinearWriting {
         guard let issue = response[.issueCreate]?[.issue], let id = issue[.id]?.stringValue,
               let identifier = issue[.identifier]?.stringValue
         else { throw LinearClientError.invalidResponse }
-        return CreatedIssue(id: LinearIssue.ID(rawValue: id), identifier: identifier, url: issue[.url]?.stringValue, response: response)
+        return CreatedIssue(id: LinearIssue.ID(rawValue: id), identifier: LinearIssue.Identifier(rawValue: identifier), url: issue[.url]?.stringValue, response: response)
     }
 
     func createComment(issueId: LinearIssue.ID, body: String) async throws -> CreatedComment {
@@ -132,21 +136,17 @@ extension LinearClient: LinearWriting {
         try await moveOrThrow(id: id, toFirst: .unstarted)
     }
 
-    func completeIssue(id: LinearIssue.ID) async throws -> Bool {
-        try await completeIssue(id: id.rawValue)
-    }
-
     func moveIssue(id: LinearIssue.ID, toFirst type: LinearStateType) async throws -> JSONValue {
         try await moveOrThrow(id: id, toFirst: type)
     }
 
     private func moveOrThrow(id: LinearIssue.ID, toFirst type: LinearStateType) async throws -> JSONValue {
         // With nothing to skip, a move always happens or throws.
-        guard let response = try await move(id: id.rawValue, toFirst: type.rawValue) else { throw LinearClientError.invalidResponse }
+        guard let response = try await move(id: id, toFirst: type) else { throw LinearClientError.invalidResponse }
         return response
     }
 
-    func createRelation(issueId: LinearIssue.ID, relatedIssueId: LinearIssue.ID, type: String) async throws -> JSONValue {
+    func createRelation(issueId: LinearIssue.ID, relatedIssueId: LinearIssue.ID, type: LinearRelationType) async throws -> JSONValue {
         try await mutate(
             .createRelation,
             variables: [.issueId: issueId.rawValue, .relatedIssueId: relatedIssueId.rawValue, .type: type],

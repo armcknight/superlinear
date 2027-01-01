@@ -18,9 +18,7 @@ struct WorkspaceConfig: Decodable, Sendable {
     let name: String
     let apiKey: String
     let repoPath: String
-    let teamIds: [String]
-    /// `teamIds` as Linear's API takes them.
-    var watchedTeams: [LinearTeam.ID] { teamIds.map { LinearTeam.ID(rawValue: $0) } }
+    let teamIds: [LinearTeam.ID]
     let pollIntervalSeconds: Int
     let selection: IssueSelection
     /// Linear state types that mean "build this" in `ready` mode.
@@ -66,17 +64,19 @@ struct WorkspaceConfig: Decodable, Sendable {
         name = try container.decode(String.self, forKey: .name)
         apiKey = try container.decode(String.self, forKey: .apiKey)
         repoPath = try container.decode(String.self, forKey: .repoPath)
-        teamIds = try container.decodeIfPresent([String].self, forKey: .teamIds) ?? []
+        teamIds = try container.decodeIfPresent([LinearTeam.ID].self, forKey: .teamIds) ?? []
         pollIntervalSeconds = try container.decodeIfPresent(Int.self, forKey: .pollIntervalSeconds) ?? 60
         selection = try container.decodeIfPresent(IssueSelection.self, forKey: .selection) ?? .new
-        readyStates = try container.decodeIfPresent([LinearStateType].self, forKey: .readyStates) ?? Self.defaultReadyStates
         // A state type Linear has not got, such as a typo, would make no
         // issue ready, rather than failing as other config errors do.
-        if readyStates.contains(.unknown) {
+        let readyStateNames = try container.decodeIfPresent([String].self, forKey: .readyStates)
+        let readyStates = readyStateNames.map { $0.compactMap(LinearStateType.parse) } ?? Self.defaultReadyStates
+        if let readyStateNames, readyStates.count != readyStateNames.count {
             throw DecodingError.dataCorruptedError(
                 forKey: .readyStates, in: container,
-                debugDescription: "readyStates takes Linear state types: \(LinearStateType.allCases.filter { $0 != .unknown }.map(\.rawValue).joined(separator: ", "))")
+                debugDescription: "readyStates takes Linear state types: \(LinearStateType.allCases.map(\.rawValue).joined(separator: ", "))")
         }
+        self.readyStates = readyStates
         humanLabels = try container.decodeIfPresent([String].self, forKey: .humanLabels) ?? Self.defaultHumanLabels
         githubIssues = try container.decodeIfPresent(Bool.self, forKey: .githubIssues) ?? false
         // A misspelt kind would otherwise leave its default in force unseen.

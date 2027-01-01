@@ -30,20 +30,21 @@ struct GitHubIssue: Codable, Sendable, Equatable {
     /// never start with.
     static let idPrefix = "github:"
 
-    var issueId: String { Self.issueId(number: number) }
+    /// The ID the state file keeps it under, beside Linear's issue IDs.
+    var issueId: LinearIssue.ID { Self.issueId(number: number) }
     /// The identifier used in logs and `superlinear status`. Its shape is a
     /// Linear identifier's, so the review list finds the issue from its branch.
     var identifier: LinearIssue.Identifier { LinearIssue.Identifier("GH-\(number)") }
     /// Named by number alone, so a later edit to the title cannot lose it.
-    var branchName: String { Self.branchName(number: number) }
+    var branchName: GitBranch.Name { Self.branchName(number: number) }
 
-    static func issueId(number: Int) -> String { "\(idPrefix)\(number)" }
-    static func branchName(number: Int) -> String { "github/gh-\(number)" }
+    static func issueId(number: Int) -> LinearIssue.ID { LinearIssue.ID(rawValue: "\(idPrefix)\(number)") }
+    static func branchName(number: Int) -> GitBranch.Name { GitBranch.Name(rawValue: "github/gh-\(number)") }
 
     /// The issue number of a state file ID, if it is a GitHub one.
-    static func number(ofIssueId id: String) -> Int? {
-        guard id.hasPrefix(idPrefix) else { return nil }
-        return Int(id.dropFirst(idPrefix.count))
+    static func number(ofIssueId id: LinearIssue.ID) -> Int? {
+        guard id.rawValue.hasPrefix(idPrefix) else { return nil }
+        return Int(id.rawValue.dropFirst(idPrefix.count))
     }
 
     /// Whether `login` asked for an agent on this issue: by opening it at or
@@ -66,11 +67,11 @@ struct GitHubIssue: Codable, Sendable, Equatable {
     /// The issue as the status report shows it, its state named in Linear's
     /// terms so it sorts the same way.
     var status: LinearIssueStatus {
-        let type: String
+        let type: LinearStateType
         switch (state, stateReason) {
-        case ("CLOSED", "COMPLETED"?): type = "completed"
-        case ("CLOSED", _): type = "canceled"
-        default: type = "unstarted"
+        case ("CLOSED", "COMPLETED"?): type = .completed
+        case ("CLOSED", _): type = .canceled
+        default: type = .unstarted
         }
         return LinearIssueStatus(
             id: issueId, identifier: identifier, title: title, branchName: branchName,

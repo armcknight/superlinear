@@ -19,7 +19,7 @@ struct LocalDiff: Sendable, Equatable {
     /// Measures `branch`, or `origin/<branch>` when no local branch has that
     /// name, against `base` and `origin/<base>`. Nil when the branch or both
     /// bases are missing, or git fails.
-    static func measure(branch: String, base: String, in repoPath: String) -> LocalDiff? {
+    static func measure(branch: GitBranch.Name, base: GitBranch.Name, in repoPath: String) -> LocalDiff? {
         func git(_ arguments: String...) -> String? { Git.run(arguments, in: repoPath) }
         guard
             let tip = git("rev-parse", "--verify", "--quiet", "refs/heads/\(branch)^{commit}")
@@ -67,7 +67,7 @@ struct LocalDiff: Sendable, Equatable {
     }
 
     /// How many commits `base` has that `origin/<base>` lacks, if both exist.
-    static func commitsAhead(base: String, in repoPath: String) -> Int? {
+    static func commitsAhead(base: GitBranch.Name, in repoPath: String) -> Int? {
         Git.run(["rev-list", "--count", "refs/remotes/origin/\(base)..refs/heads/\(base)"], in: repoPath).flatMap { Int($0) }
     }
 }
@@ -101,9 +101,9 @@ enum Git {
     }
 
     /// The branch `origin/HEAD` names, or nil when it names none.
-    static func defaultBranch(in repoPath: String) -> String? {
+    static func defaultBranch(in repoPath: String) -> GitBranch.Name? {
         guard let ref = run(["symbolic-ref", "--short", "refs/remotes/origin/HEAD"], in: repoPath), ref.hasPrefix("origin/")
         else { return nil }
-        return String(ref.dropFirst("origin/".count))
+        return GitBranch.Name(rawValue: String(ref.dropFirst("origin/".count)))
     }
 }

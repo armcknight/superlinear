@@ -40,7 +40,8 @@ struct LinearThreadComment: Codable, Sendable, Equatable {
 struct IssueComments: Sendable, Equatable {
     var id: LinearIssue.ID
     var identifier: LinearIssue.Identifier
-    var stateType: LinearStateType
+    /// Nil for a type this build does not know.
+    var stateType: LinearStateType?
     var comments: [LinearThreadComment]
     var stateName: LinearState.Name? = nil
     var title: String = ""
@@ -213,7 +214,7 @@ extension Tagged where Tag == CommentLedger, RawValue == String {
 struct EndedAgent: Codable, Sendable, Equatable {
     var issueId: LinearIssue.ID
     var identifier: LinearIssue.Identifier
-    var branchName: String
+    var branchName: GitBranch.Name
     /// When its last agent started, from which its comments count.
     var startedAt: Date?
 }
@@ -287,9 +288,9 @@ extension WorkspaceState {
     /// Where the issue stands now, from `planned`, where it stood when the
     /// poll found the comment: an agent may have started or ended on it since.
     func situation(of issueId: LinearIssue.ID, planned: IssueSituation) -> IssueSituation {
-        if inFlight[issueId.rawValue] != nil { return .running }
+        if inFlight[issueId] != nil { return .running }
         if planned == .running {
-            if pendingMerges[issueId.rawValue] != nil { return .pullRequest }
+            if pendingMerges[issueId] != nil { return .pullRequest }
             if endedAgents[issueId] != nil { return .agentEnded }
         }
         return planned
@@ -352,7 +353,7 @@ enum CommentTriage {
         var answers: [Answer] = []
         var issueAnswers: [IssueAnswer] = []
         /// The owner's comments for a review agent, by issue ID.
-        var reviews: [String: Comments] = [:]
+        var reviews: [LinearIssue.ID: Comments] = [:]
         /// The owner's comments for a new agent on an issue whose agent
         /// ended without a pull request.
         var newAgents: [Comments] = []
@@ -396,13 +397,13 @@ enum CommentTriage {
     static func issueIds(_ inputs: Inputs, now: Date) -> [LinearIssue.ID] {
         let running = Set(inputs.runs.map(\.issueId))
         let agents = inputs.pendingMerges.filter { GitHubIssue.number(ofIssueId: $0.issueId) == nil }
-            .map { LinearIssue.ID(rawValue: $0.issueId) } + inputs.ended.map(\.issueId)
+            .map(\.issueId) + inputs.ended.map(\.issueId)
         let waiting = inputs.ledgers.filter { !$0.key.isDocument && !$0.value.waiting.isEmpty }
             .map { LinearIssue.ID(rawValue: $0.key.rawValue) }
         let recent = inputs.ledgers.filter { !$0.key.isDocument && isRecent($0.value, now: now) }
             .map { LinearIssue.ID(rawValue: $0.key.rawValue) }
         let ids = Set(inputs.posted.compactMap { $0.post?.issueId })
-            .union((agents + waiting).filter { !running.contains($0.rawValue) })
+            .union((agents + waiting).filter { !running.contains($0) })
             .union(inputs.found)
             .union(recent)
         return ids.sorted()
@@ -410,9 +411,9 @@ enum CommentTriage {
 
     /// Where the issue stands, from what the daemon follows and its state.
     static func situation(_ issue: IssueComments, _ inputs: Inputs) -> IssueSituation {
-        let id = issue.id.rawValue
+        let id = issue.id
         if inputs.runs.contains(where: { $0.issueId == id }) { return .running }
-        if LinearStateType.closed.contains(issue.stateType) { return issue.stateType == .completed ? .done : .closed }
+        if LinearStateType.isClosed(issue.stateType) { return issue.stateType == .completed ? .done : .closed }
         if inputs.pendingMerges.contains(where: { $0.issueId == id }) { return .pullRequest }
         if issue.stateType == .started, inputs.ended.contains(where: { $0.issueId == issue.id }) { return .agentEnded }
         return .open
@@ -438,9 +439,9 @@ enum CommentTriage {
             starts[id] = max(starts[id] ?? .distantPast, date)
         }
         for proposal in inputs.posted { if let post = proposal.post { start(.init(post.issueId), post.postedAt) } }
-        for pending in inputs.pendingMerges { start(.init(rawValue: pending.issueId), pending.reviewsHandledThrough) }
+        for pending in inputs.pendingMerges { start(.init(pending.issueId), pending.reviewsHandledThrough) }
         for ended in inputs.ended { start(.init(ended.issueId), ended.startedAt) }
-        for run in inputs.runs { start(.init(rawValue: run.issueId), run.launchedAt ?? run.queuedAt) }
+        for run in inputs.runs { start(.init(run.issueId), run.launchedAt ?? run.queuedAt) }
         for id in inputs.found where starts[.init(id)] == nil { start(.init(id), inputs.foundSince) }
         plan.watched = Set(starts.keys)
         for (key, ledger) in inputs.ledgers where !ledger.waiting.isEmpty || isRecent(ledger, now: now)
@@ -467,7 +468,7 @@ enum CommentTriage {
             }
         }
 
-        let proposedIssues = Set(proposals.keys.map(\.rawValue))
+        let proposedIssues = Set(proposals.keys)
         for issue in issues {
             let key = CommentLedger.Key(issue.id)
             let ledger = ledger(key)
@@ -486,11 +487,11 @@ enum CommentTriage {
             for comment in fresh { plan.issueAnswers.append(issueAnswer(issue, situation, comment)) }
 
             let waiting = ledger.waitingComments(issue.comments)
-            guard !waiting.isEmpty, !running.contains(issue.id.rawValue) else { continue }
+            guard !waiting.isEmpty, !running.contains(issue.id) else { continue }
             let comments = Comments(issueId: issue.id, context: CommentContext(comments: issue.comments, fresh: waiting), fresh: waiting)
             switch situation {
-            case .pullRequest where !proposedIssues.contains(issue.id.rawValue):
-                plan.reviews[issue.id.rawValue] = comments
+            case .pullRequest where !proposedIssues.contains(issue.id):
+                plan.reviews[issue.id] = comments
             case .agentEnded:
                 plan.newAgents.append(comments)
             case .running, .pullRequest:
@@ -504,8 +505,8 @@ enum CommentTriage {
         }
 
         let byId = Dictionary(issues.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        for ended in inputs.ended where !running.contains(ended.issueId.rawValue) {
-            if let issue = byId[ended.issueId], LinearStateType.closed.contains(issue.stateType) { plan.finished.insert(ended.issueId) }
+        for ended in inputs.ended where !running.contains(ended.issueId) {
+            if let issue = byId[ended.issueId], LinearStateType.isClosed(issue.stateType) { plan.finished.insert(ended.issueId) }
         }
         return plan
     }
