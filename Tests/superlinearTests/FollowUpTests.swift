@@ -393,6 +393,20 @@ struct AddedTodoTests {
         #expect(AddedTodos.parse(diff: outer).isEmpty)
     }
 
+    @Test("A marker in inline code in a test's fixture diff is not a marker")
+    func fixtureInlineCode() {
+        // SPL-66: PR #36's test file added this fixture line, a Markdown
+        // line that names the markers between backticks.
+        let outer = """
+            diff --git a/Tests/ATests.swift b/Tests/ATests.swift
+            --- a/Tests/ATests.swift
+            +++ b/Tests/ATests.swift
+            @@ -329,0 +330,1 @@
+            +        +- Only a comment whose first word is `TODO` or `FIXME`, not the word in a string
+            """
+        #expect(AddedTodos.parse(diff: outer).isEmpty)
+    }
+
     @Test("A long title is cut short")
     func longTitle() {
         let todo = AddedTodos.Todo(file: "A.swift", line: 1, marker: .todo, text: "// TODO: " + String(repeating: "x", count: 200))
