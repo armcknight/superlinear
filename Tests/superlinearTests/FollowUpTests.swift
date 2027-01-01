@@ -407,6 +407,18 @@ struct AddedTodoTests {
         #expect(AddedTodos.parse(diff: outer).isEmpty)
     }
 
+    @Test("A title ends before a comment's closer", arguments: [
+        ("<!-- TODO: link the guide --> and more", "TODO in A.swift: link the guide"),
+        ("/* TODO: split this */ let a = 1", "TODO in A.swift: split this"),
+        ("<!-- TODO -->", "Resolve the TODO in A.swift"),
+        ("// TODO: handle a/b paths", "TODO in A.swift: handle a/b paths"),
+        ("// TODO: strip `*/` from titles", "TODO in A.swift: strip `*/` from titles"),
+    ])
+    func commentCloser(text: String, title: String) {
+        let todo = AddedTodos.Todo(file: "A.swift", line: 1, marker: .todo, text: text)
+        #expect(AddedTodos.title(todo) == title)
+    }
+
     @Test("A long title is cut short")
     func longTitle() {
         let todo = AddedTodos.Todo(file: "A.swift", line: 1, marker: .todo, text: "// TODO: " + String(repeating: "x", count: 200))

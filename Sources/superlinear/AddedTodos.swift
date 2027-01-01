@@ -62,11 +62,21 @@ enum AddedTodos {
 
     static let maxTitleLength = 80
 
-    /// The words after the marker, as the new issue's title, or a title
-    /// naming the file when there are none.
+    /// The closers of HTML and block comments: a title ends before the first.
+    static let commentClosers = ["-->", "*/"]
+
+    /// The words after the marker, up to a comment's closer, as the new
+    /// issue's title, or a title naming the file when there are none.
     static func title(_ todo: Todo) -> String {
-        let rest = todo.text.components(separatedBy: todo.marker.rawValue).dropFirst().joined(separator: todo.marker.rawValue)
-            .trimmingCharacters(in: CharacterSet(charactersIn: ":-–—()*/#").union(.whitespaces))
+        var rest = todo.text.components(separatedBy: todo.marker.rawValue).dropFirst().joined(separator: todo.marker.rawValue)
+        // A closer in inline code, such as `*/` between backticks, is text.
+        let code = rest.matches(of: /(`+).*?\1/).map(\.range)
+        let closers = commentClosers.flatMap { rest.ranges(of: $0) }
+            .filter { closer in !code.contains { $0.contains(closer.lowerBound) } }
+        if let closer = closers.min(by: { $0.lowerBound < $1.lowerBound }) {
+            rest = String(rest[..<closer.lowerBound])
+        }
+        rest = rest.trimmingCharacters(in: CharacterSet(charactersIn: ":-–—()*/#").union(.whitespaces))
         let name = URL(fileURLWithPath: todo.file).lastPathComponent
         let title = rest.isEmpty ? "Resolve the \(todo.marker.rawValue) in \(name)" : "\(todo.marker.rawValue) in \(name): \(rest)"
         return title.count > maxTitleLength ? String(title.prefix(maxTitleLength - 1)) + "…" : title

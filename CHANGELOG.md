@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   such as a test's name, makes a proposal when a pull request merges.
 - A marker in inline code between backticks, such as a comment that a
   Markdown file quotes, makes no proposal either.
+- The title of an issue proposed for a TODO in a merged pull request ends before the closer of an HTML or block comment, such as `-->` or `*/`, with no text after it.
 
 ## [4.1.0] 2026-12-31
 
