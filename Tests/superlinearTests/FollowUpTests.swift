@@ -407,6 +407,74 @@ struct AddedTodoTests {
         #expect(AddedTodos.parse(diff: outer).isEmpty)
     }
 
+    @Test("A marker in a string literal of a test's fixture is not a marker")
+    func fixtureStrings() {
+        // The diff of a test file that adds a fixture in a multi-line string,
+        // and the result it expects in a string literal.
+        let outer = ##"""
+            diff --git a/Tests/ATests.swift b/Tests/ATests.swift
+            --- a/Tests/ATests.swift
+            +++ b/Tests/ATests.swift
+            @@ -1,0 +1,10 @@
+            +    let diff = """
+            +        +See `code` then // FIXME: after a code span
+            +        """
+            +    let raw = #"""
+            +        """
+            +        // TODO: in a raw string
+            +        """#
+            +    let expected = "See `code` then // FIXME: after a code span"
+            +    let name = "a" // TODO: after the string
+            +    // FIXME: after the strings
+            """##
+        #expect(AddedTodos.parse(diff: outer) == [
+            .init(file: "Tests/ATests.swift", line: 9, marker: .todo, text: #"let name = "a" // TODO: after the string"#),
+            .init(file: "Tests/ATests.swift", line: 10, marker: .fixme, text: "// FIXME: after the strings"),
+        ])
+    }
+
+    @Test("A multi-line string that opens on a context line holds no markers")
+    func contextString() {
+        let outer = #"""
+            diff --git a/Tests/ATests.swift b/Tests/ATests.swift
+            --- a/Tests/ATests.swift
+            +++ b/Tests/ATests.swift
+            @@ -1,2 +1,4 @@
+                 let diff = """
+            +        // TODO: in the fixture
+                     """
+            +    // TODO: after the fixture
+            """#
+        #expect(AddedTodos.parse(diff: outer) == [
+            .init(file: "Tests/ATests.swift", line: 4, marker: .todo, text: "// TODO: after the fixture"),
+        ])
+    }
+
+    @Test("A hunk that starts in a multi-line string holds no markers before the string closes")
+    func hunkInString() {
+        // As in pull request #36: the fixture's opening line is above the hunk.
+        let outer = ##"""
+            diff --git a/Tests/ATests.swift b/Tests/ATests.swift
+            --- a/Tests/ATests.swift
+            +++ b/Tests/ATests.swift
+            @@ -323,2 +323,4 @@
+                     +<!-- a comment -->
+            +        +See `code` then // FIXME: after a code span
+                     """
+            +    // TODO: after the fixture
+            diff --git a/notes.py b/notes.py
+            --- a/notes.py
+            +++ b/notes.py
+            @@ -1,0 +1,2 @@
+            +# TODO: in Python
+            +"""
+            """##
+        #expect(AddedTodos.parse(diff: outer) == [
+            .init(file: "Tests/ATests.swift", line: 326, marker: .todo, text: "// TODO: after the fixture"),
+            .init(file: "notes.py", line: 1, marker: .todo, text: "# TODO: in Python"),
+        ])
+    }
+
     @Test("A long title is cut short")
     func longTitle() {
         let todo = AddedTodos.Todo(file: "A.swift", line: 1, marker: .todo, text: "// TODO: " + String(repeating: "x", count: 200))

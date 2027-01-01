@@ -25,39 +25,102 @@ enum AddedTodos {
     /// with their files and line numbers in the new version. A marker counts
     /// only as the first word of a comment, so the word in a string, or later
     /// in a comment's text, is not one. A marker in inline code, such as
-    /// a comment that Markdown quotes between backticks, is not one either.
+    /// a comment that Markdown quotes between backticks, is not one either,
+    /// and nor is one in a string literal, such as a test's fixture: between
+    /// quotes on one line, or on the lines of a Swift multi-line string.
     static func parse(diff: String) -> [Todo] {
         let marker = /(?:\/\/+|\/\*+|^\*+|#+|--|<!--)\s*(TODO|FIXME)\b/
         // An issue identifier, such as `SPL-24`: a TODO naming one is tracked.
         let identifier = /\b[A-Z][A-Z0-9]*-[0-9]+\b/
         let codeSpan = /(`+).*?\1/
+        let stringLiteral = /"(?:[^"\\]|\\.)*"/
         var todos: [Todo] = []
         var file: String?
         var line = 0
+        // Where the hunk's current line is, as to Swift's multi-line strings.
+        var place = Place.unknown
+        // The markers found before the hunk showed whether they are in a string.
+        var pending: [Todo] = []
+        func endHunk() {
+            todos += pending
+            pending = []
+            place = .unknown
+        }
         for raw in diff.split(separator: "\n", omittingEmptySubsequences: false) {
             if raw.hasPrefix("+++ ") {
+                endHunk()
                 let path = raw.dropFirst(4)
                 file = path.hasPrefix("b/") ? String(path.dropFirst(2)) : (path == "/dev/null" ? nil : String(path))
             } else if raw.hasPrefix("--- ") || raw.hasPrefix("diff ") || raw.hasPrefix("index ") {
                 continue
             } else if raw.hasPrefix("@@ ") {
+                endHunk()
                 // @@ -a,b +c,d @@: the new version's lines start at c.
                 let start = raw.split(separator: " ").first { $0.hasPrefix("+") }?
                     .dropFirst().split(separator: ",").first
                 line = start.flatMap { Int($0) } ?? 0
-            } else if raw.hasPrefix("+") {
+            } else if raw.hasPrefix("+") || raw.hasPrefix(" ") {
                 let text = raw.dropFirst().trimmingCharacters(in: .whitespaces)
-                let prose = text.replacing(codeSpan, with: "")
-                if let file, let match = prose.firstMatch(of: marker), let found = Marker(rawValue: String(match.output.1)),
-                   text.firstMatch(of: identifier) == nil {
-                    todos.append(Todo(file: file, line: line, marker: found, text: text))
+                let before = place
+                if file?.hasSuffix(".swift") == true {
+                    switch delimiter(text) {
+                    case .opening(let pounds) where place == .unknown || place == .outside:
+                        todos += pending
+                        pending = []
+                        place = .inString(pounds: pounds)
+                    case .closing where place == .unknown:
+                        // The hunk started in a string: its lines so far were in it.
+                        pending = []
+                        place = .outside
+                    case .closing(let pounds) where place == .inString(pounds: pounds):
+                        place = .outside
+                    default:
+                        break
+                    }
                 }
-                line += 1
-            } else if raw.hasPrefix(" ") {
+                let prose = text.replacing(codeSpan, with: "").replacing(stringLiteral, with: "")
+                if raw.hasPrefix("+"), !(before.isInString && place.isInString),
+                   let file, let match = prose.firstMatch(of: marker),
+                   let found = Marker(rawValue: String(match.output.1)), text.firstMatch(of: identifier) == nil {
+                    let todo = Todo(file: file, line: line, marker: found, text: text)
+                    if place == .unknown { pending.append(todo) } else { todos.append(todo) }
+                }
                 line += 1
             }
         }
+        endHunk()
         return todos
+    }
+
+    private enum Place: Equatable {
+        /// No line of the hunk so far opened or closed a multi-line string.
+        case unknown
+        /// In a string whose delimiter has this many `#`, as a raw string's has.
+        case inString(pounds: Int)
+        case outside
+
+        var isInString: Bool {
+            if case .inString = self { true } else { false }
+        }
+    }
+
+    private enum Delimiter {
+        /// A line that ends with `\"\"\"`, as in `let diff = \"\"\"` or `#\"\"\"`.
+        case opening(pounds: Int)
+        /// A line that starts with `\"\"\"`, as in `\"\"\")` or `\"\"\"#`: only one
+        /// with as many `#` as its opening line closes a string.
+        case closing(pounds: Int)
+    }
+
+    private static func delimiter(_ text: String) -> Delimiter? {
+        let quotes = "\"\"\""
+        if text.hasPrefix(quotes) {
+            return .closing(pounds: text.dropFirst(quotes.count).prefix { $0 == "#" }.count)
+        }
+        if text.hasSuffix(quotes) {
+            return .opening(pounds: text.dropLast(quotes.count).reversed().prefix { $0 == "#" }.count)
+        }
+        return nil
     }
 
     static let maxTitleLength = 80
