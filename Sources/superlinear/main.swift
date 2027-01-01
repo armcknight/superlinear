@@ -13,6 +13,7 @@ Usage: superlinear [--config <path>]
        superlinear proposals [--workspace <name>] [--config <path>]
        superlinear plan [--workspace <name>] [--config <path>]
        superlinear roadmap [--workspace <names>] [--json] [--config <path>]
+       superlinear dashboard [--port <number>] [--open] [--config <path>]
        superlinear resume
 
 Watches Linear for new issues and starts an autonomous Claude Code agent
@@ -64,6 +65,11 @@ Subcommands:
               planning job; it builds nothing. --workspace shows only the
               part about the named workspaces, comma-separated. --json
               prints it as JSON.
+  dashboard   Serve a web page, on this Mac only, that shows each
+              workspace's issues as a pipeline: waiting, queued, agent
+              running, awaiting merge, done in the last 24 hours. It
+              refreshes itself. --port sets the port (default 7337);
+              --open opens the page in the browser.
   resume      End the pause of Claude sessions that the Claude usage limit
               started, at once, as when you bought more usage. The daemon
               also checks every 15 minutes, and resumes at the reset time.
@@ -127,6 +133,10 @@ case .plan(let path, let workspace):
 
 case .roadmap(let path, let workspaces, let json):
     Task { exit(await RoadmapCommand.run(configPath: path, workspaces: workspaces, json: json)) }
+    dispatchMain()
+
+case .dashboard(let path, let port, let open):
+    Task { exit(await DashboardCommand.run(configPath: path, port: port, open: open)) }
     dispatchMain()
 
 case .resume:
