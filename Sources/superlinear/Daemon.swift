@@ -868,6 +868,25 @@ actor Daemon {
         stopClassifications[key] = stopped
     }
 
+    func testFlightCheck(workspace: String) -> TestFlightCheck {
+        state.workspaces[workspace]?.testFlight ?? TestFlightCheck()
+    }
+
+    func recordTestFlightCheck(_ check: TestFlightCheck, workspace: String) {
+        state.workspaces[workspace, default: WorkspaceState()].testFlight = check
+        save()
+    }
+
+    /// Records a TestFlight item as read, so no later check reads it again.
+    func recordTestFlightItem(_ id: String, sentAt: Date?, workspace: String, now: Date = Date()) {
+        state.workspaces[workspace, default: WorkspaceState()].testFlight = {
+            var check = $0 ?? TestFlightCheck()
+            check.seen[id] = sentAt ?? now
+            return check
+        }(state.workspaces[workspace]?.testFlight)
+        save()
+    }
+
     func spendingLimitStop(workspace: String) -> SpendingLimitStop? {
         state.workspaces[workspace]?.spendingLimit
     }

@@ -255,6 +255,7 @@ struct ProposalPoster: Sendable {
             form: triage == nil ? .backlogIssue : .triageIssue, issueId: created.id, issueIdentifier: created.identifier,
             url: created.url, postedAt: now)
         // The issue is there: a failure here must not post it again.
+        warnings += await ProposalAttachments.attach(proposal.attachments, to: created, linear: linear)
         if let duplicates = proposal.possibleDuplicates, !duplicates.isEmpty {
             do {
                 _ = try await linear.createComment(issueId: created.id, body: ProposalForm.possibleDuplicatesComment(duplicates))

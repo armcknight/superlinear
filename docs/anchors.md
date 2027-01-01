@@ -83,7 +83,7 @@ Rules:
 | [`builds.md#nightly-testflight`](builds.md#nightly-testflight) | The old name of `builds.md#testflight`, kept for links to it. |
 | [`builds.md#build-numbers`](builds.md#build-numbers) | Build numbers. |
 | [`builds.md#release-rule`](builds.md#release-rule) | The release rule: agents never release. |
-| [`builds.md#testflight-feedback`](builds.md#testflight-feedback) | TestFlight feedback. |
+| [`builds.md#testflight-feedback`](builds.md#testflight-feedback) | TestFlight feedback: testers' feedback and crash reports become proposals, with their screenshots and crash logs attached. |
 
 ## [Configuration](configuration.md)
 

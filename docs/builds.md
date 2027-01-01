@@ -49,4 +49,14 @@ A TestFlight build is a release candidate: `make deploy-beta` tags it and makes 
 <a id="testflight-feedback"></a>
 ## TestFlight feedback
 
-Not built yet: [SPL-20](https://linear.app/superlinear-linear/issue/SPL-20) turns testers' feedback and crash reports into proposals, and fills in this section.
+The daemon turns what testers send from TestFlight into [proposals](planning.md#proposals), the same as [agents' follow-ups](planning.md#follow-ups): each item of feedback, a comment with screenshots, and each crash report.
+
+It does this for each workspace whose repository has the `apple-app` [component](bootstrap.md#components): a `.templatr.toml` at the root of [`repoPath`](configuration.md#repo-path) with a `[components.apple-app.inputs]` table, whose `bundle_id` names the app. There is nothing to configure.
+
+Once a day, at a poll, it reads the app's new feedback and crash reports through the App Store Connect API. It signs in with the team key with the App Manager role, which stays in the owner's login Keychain under the items `templatr.asc.key-id`, `templatr.asc.issuer-id` and `templatr.asc.key-p8-base64`, as templatr's `store-secrets` stores it. When an item is missing, or App Store Connect cannot be read, the daemon logs why and tries again an hour later.
+
+- The first check reads what testers sent in the last seven days; each later check, what they sent since a day before the last check.
+- Each item is read once: the daemon records its ID in the state file. An item whose proposal could not be made is read again at the next check.
+- Each item becomes a `createIssue` proposal in the workspace's first `teamIds` entry, or Linear's first team. Its title is "TestFlight feedback in build `<number>`" or "TestFlight crash in build `<number>`", with the start of the tester's comment, or without one, the device. Its description has the comment, the build number, the device, the OS, when it was sent and a link to the item in App Store Connect, which is also its source.
+- Like each new issue, it is first [compared with the open issues](planning.md#duplicate-check): feedback about an issue that is open already adds to that issue, or, with nothing to add, is not proposed.
+- The screenshots and the crash log are downloaded at the check, as the screenshots' links expire, and wait in `~/.local/share/superlinear/testflight/` for 60 days. When the issue is created in Linear, for your review or at once with `createIssue` at `auto`, they are uploaded and attached to it. A file that cannot be attached is logged, and the issue stays.

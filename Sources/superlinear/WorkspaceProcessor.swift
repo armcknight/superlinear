@@ -43,6 +43,7 @@ struct WorkspaceProcessor: Sendable {
         let ownerComments = await readOwnerComments(client: client)
         await checkSpecComments(client: client)
         await daemon.planIfDue(workspace, now: Date())
+        await checkTestFlightFeedback(client: client)
 
         if workspace.githubIssues, await daemon.gitHubAvailable() { await pollGitHubIssues() }
         if await daemon.gitHubAvailable() { await linkRunningAgentsPullRequests(client: client, listing: listing) }
@@ -278,6 +279,52 @@ struct WorkspaceProcessor: Sendable {
                 await daemon.unscreenWorkflowRun(run.url ?? "")
                 await logOnce("Could not propose an issue for the failing \(run.workflowName ?? "unnamed") workflow: \(error)")
             }
+        }
+    }
+
+    /// Once a day, for a project with the `apple-app` component, proposes an
+    /// issue for each item of TestFlight feedback and each crash report
+    /// testers sent since the last check, with its screenshots or crash log
+    /// to attach. Each item is read once.
+    private func checkTestFlightFeedback(client: LinearClient) async {
+        let now = Date()
+        let check = await daemon.testFlightCheck(workspace: workspace.name)
+        guard check.isDue(now: now), let bundleId = TemplatrRecord.appleAppBundleId(repoPath: workspace.repoPath) else { return }
+        let since = check.since(now: now)
+        do {
+            let key = try AppStoreConnectKey.fromKeychain()
+            let asc = AppStoreConnectClient(key: key)
+            let appId = try await asc.appId(bundleId: bundleId)
+            var items: [TestFlightFeedback] = []
+            for kind in [TestFlightFeedback.Kind.screenshot, .crash] {
+                items += try await asc.feedback(kind, appId: appId, since: since)
+            }
+            let fresh = items.filter { check.seen[$0.id] == nil }
+                .sorted { ($0.createdAt ?? .distantPast) < ($1.createdAt ?? .distantPast) }
+            if !fresh.isEmpty {
+                log("Found \(fresh.count) new item(s) of TestFlight feedback for \(bundleId)")
+                let teamId = try await client.proposalTeamId(teamIds: workspace.teamIds)
+                for item in fresh {
+                    let attachments = await TestFlightAttachments.fetch(item, client: asc, workspace: workspace.name)
+                    do {
+                        try await daemon.propose(item.draft(teamId: teamId, attachments: attachments), workspace: workspace)
+                        await daemon.recordTestFlightItem(item.id, sentAt: item.createdAt, workspace: workspace.name)
+                    } catch {
+                        // Not recorded: the next check reads it again.
+                        await logOnce("Could not propose an issue for TestFlight \(item.kind.rawValue) \(item.id): \(error)")
+                    }
+                }
+            }
+            TestFlightFiles.prune(now: now)
+            // After the items, so a failed one is read again at the next check.
+            let current = await daemon.testFlightCheck(workspace: workspace.name)
+            let failed = fresh.contains { !current.seen.keys.contains($0.id) }
+            await daemon.recordTestFlightCheck(
+                failed ? current.failed("some items could not be proposed", now: now) : current.succeeded(since: since, now: now),
+                workspace: workspace.name)
+        } catch {
+            await logOnce("Could not read the TestFlight feedback of \(bundleId), trying again in an hour: \(error)")
+            await daemon.recordTestFlightCheck(check.failed("\(error)", now: now), workspace: workspace.name)
         }
     }
 

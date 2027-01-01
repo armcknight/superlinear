@@ -179,6 +179,9 @@ struct WorkspaceState: Codable, Sendable {
     /// The pull request the merge queue works on, with `mergePullRequest`
     /// at `auto`.
     var autoMergeTurn: AutoMerge.Turn?
+    /// The daily check of the app's TestFlight feedback, for a workspace
+    /// whose project has the `apple-app` component.
+    var testFlight: TestFlightCheck?
 
     init() {
         processedIssueIds = []
@@ -224,6 +227,7 @@ struct WorkspaceState: Codable, Sendable {
         commentAnswers = try container.decodeIfPresent([CommentAnswerRecord].self, forKey: .commentAnswers) ?? []
         ownerCommentsCheckedAt = try container.decodeIfPresent(Date.self, forKey: .ownerCommentsCheckedAt)
         autoMergeTurn = try container.decodeIfPresent(AutoMerge.Turn.self, forKey: .autoMergeTurn)
+        testFlight = try container.decodeIfPresent(TestFlightCheck.self, forKey: .testFlight)
     }
 
     /// Issues an agent may not start on yet.

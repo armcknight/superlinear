@@ -141,6 +141,8 @@ protocol LinearWriting: Sendable {
     /// Reacts to the comment with the emoji of that name, such as `eyes`.
     func addReaction(commentId: LinearComment.ID, emoji: String) async throws -> JSONValue
     func addLabel(issueId: LinearIssue.ID, labelId: LinearLabel.ID) async throws -> JSONValue
+    /// Uploads the local file and attaches it to the issue.
+    func attachFile(issueId: LinearIssue.ID, attachment: ProposalAttachment) async throws
     func removeLabel(issueId: LinearIssue.ID, labelId: LinearLabel.ID) async throws -> JSONValue
     /// The issues with these IDs, with their comments and reactions. Issues
     /// Linear no longer has, as when deleted or archived, are absent.
@@ -157,6 +159,23 @@ enum ProposalError: Error, CustomStringConvertible {
         switch self {
         case .unsupportedTarget(let kind, let target): "A \(kind.rawValue) proposal cannot target a \(target.rawValue)"
         }
+    }
+}
+
+/// The files a proposal attaches to the issue it creates.
+enum ProposalAttachments {
+    /// Attaches each of `attachments` to `issue`, and returns a warning for
+    /// each that could not be attached.
+    static func attach(_ attachments: [ProposalAttachment]?, to issue: CreatedIssue, linear: any LinearWriting) async -> [String] {
+        var warnings: [String] = []
+        for attachment in attachments ?? [] {
+            do {
+                try await linear.attachFile(issueId: issue.id, attachment: attachment)
+            } catch {
+                warnings.append("Could not attach \(attachment.title) to \(issue.identifier): \(error)")
+            }
+        }
+        return warnings
     }
 }
 
@@ -390,9 +409,13 @@ struct ProposalEngine: Sendable {
                 .filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
                 .joined(separator: "\n\n")
             let stateId = try await autoCreatedIssueStateId(teamId: teamId)
-            return .applied(try await linear.createIssue(
-                teamId: teamId, projectId: projectId, title: title, description: body, labelIds: [labelId], stateId: stateId
-            ).response)
+            let created = try await linear.createIssue(
+                teamId: teamId, projectId: projectId, title: title, description: body, labelIds: [labelId], stateId: stateId)
+            // The issue is there: a failure here must not create it again.
+            for warning in await ProposalAttachments.attach(proposal.attachments, to: created, linear: linear) {
+                print("[\(workspace)] \(warning)")
+            }
+            return .applied(created.response)
 
         case .editIssue(let oldText, let newText):
             let issue = try await issue(target, for: proposal)

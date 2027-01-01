@@ -29,6 +29,8 @@ enum LinearQuery: CaseIterable, Sendable {
     case moveIssue
     case linkURL
     case attachments
+    /// Where to upload a file, for an attachment.
+    case fileUpload
     /// An issue as an edit needs it: its text, labels and when it changed.
     case editableIssue
     /// Linear's search for issues like a title, in a team.
@@ -212,6 +214,14 @@ enum LinearQuery: CaseIterable, Sendable {
         case .linkURL: """
             mutation LinkPullRequest($issueId: String!, $url: String!, $title: String) {
               attachmentLinkURL(issueId: $issueId, url: $url, title: $title) { success }
+            }
+            """
+        case .fileUpload: """
+            mutation FileUpload($contentType: String!, $filename: String!, $size: Int!) {
+              fileUpload(contentType: $contentType, filename: $filename, size: $size) {
+                success
+                uploadFile { uploadUrl assetUrl headers { key value } }
+              }
             }
             """
         case .attachments: """
@@ -563,6 +573,26 @@ extension LinearQuery {
         struct Node: Decodable {
             let id: String
             let position: Double
+        }
+    }
+
+    struct FileUploadData: Decodable {
+        let fileUpload: FileUpload
+
+        struct FileUpload: Decodable {
+            let success: Bool
+            let uploadFile: UploadFile?
+        }
+
+        struct UploadFile: Decodable {
+            let uploadUrl: String
+            let assetUrl: String
+            let headers: [Header]
+        }
+
+        struct Header: Decodable {
+            let key: String
+            let value: String
         }
     }
 
@@ -966,8 +996,8 @@ extension LinearQuery {
 /// The names of the variables the queries take, and of the fields of the
 /// inputs and filters given in them.
 enum LinearVariable: String, Sendable {
-    case after, body, commentId, content, cursor, description, documentContentId, emoji, gt, id, ids, input, issueId, keys, labelId, labelIds
-    case name, numbers, parentId, projectId, relatedIssueId, stateId, states, teamId, teamIds, term, title, type, url
+    case after, body, commentId, content, contentType, cursor, description, documentContentId, emoji, filename, gt, id, ids, input, issueId, keys, labelId, labelIds
+    case name, numbers, parentId, projectId, relatedIssueId, size, stateId, states, teamId, teamIds, term, title, type, url
 }
 
 /// The names of the fields superlinear reads from Linear's answers: what
