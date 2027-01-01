@@ -53,3 +53,7 @@ final class StubDuplicates: DuplicateJudging, @unchecked Sendable {
         return verdict
     }
 }
+
+extension LinearWriting {
+    func attachFile(issueId: LinearIssue.ID, attachment: ProposalAttachment) async throws {}
+}

@@ -341,6 +341,31 @@ struct LinearClient: Sendable {
         )
     }
 
+    /// Uploads the file to Linear and attaches it to the issue.
+    func attachFile(issueId: LinearIssue.ID, attachment: ProposalAttachment) async throws {
+        let contents = try Data(contentsOf: URL(fileURLWithPath: attachment.path))
+        let data = try await execute(
+            .fileUpload,
+            variables: [
+                .contentType: attachment.contentType, .filename: URL(fileURLWithPath: attachment.path).lastPathComponent,
+                .size: contents.count,
+            ],
+            as: LinearQuery.FileUploadData.self)
+        guard data.fileUpload.success, let upload = data.fileUpload.uploadFile, let target = URL(string: upload.uploadUrl) else {
+            throw LinearClientError.invalidResponse
+        }
+        var request = URLRequest(url: target)
+        request.httpMethod = "PUT"
+        request.setValue(attachment.contentType, forHTTPHeaderField: "Content-Type")
+        request.setValue("public, max-age=31536000", forHTTPHeaderField: "Cache-Control")
+        for header in upload.headers { request.setValue(header.value, forHTTPHeaderField: header.key) }
+        let (_, response) = try await URLSession.shared.upload(for: request, from: contents)
+        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            throw LinearClientError.apiError(["The upload of \(attachment.title) answered \(http.statusCode)"])
+        }
+        try await linkURL(issueId: issueId.rawValue, url: upload.assetUrl, title: attachment.title)
+    }
+
     /// The URLs attached to the issue.
     func attachmentURLs(issueId: String) async throws -> Set<String> {
         let data = try await execute(.attachments, variables: [.id: issueId], as: LinearQuery.AttachmentsData.self)

@@ -125,10 +125,11 @@ Edits take effect on their own. The daemon reads the file every five seconds. Wh
 | Path | Contents |
 | --- | --- |
 | `~/.config/superlinear/config.json` | The config, with the API keys. |
-| `~/.local/share/superlinear/state.json` | For each workspace: the last poll, processed issues, runs in flight, issues awaiting their pull request's merge (with the pull request each is stacked on), blocked and human-labeled issues, proposals and where they wait in Linear, the comments answered, 30 days of what the daemon did, and the last 30 planning jobs. |
+| `~/.local/share/superlinear/state.json` | For each workspace: the last poll, processed issues, runs in flight, issues awaiting their pull request's merge (with the pull request each is stacked on), blocked and human-labeled issues, proposals and where they wait in Linear, the comments answered, 30 days of what the daemon did, the last 30 planning jobs, and the TestFlight items read. |
 | `~/.local/share/superlinear/planning.json` | The jobs that `superlinear plan` ran and the proposals they made, for the daemon to take in. |
 | `~/.local/share/superlinear/roadmap.json` | The latest [roadmap](planning.md#roadmap) of each set of workspaces, and the roadmap sessions running now. |
 | `~/.local/share/superlinear/audit/<workspace>.jsonl` | Each change superlinear made in Linear, with its proposal and Linear's response. |
+| `~/.local/share/superlinear/testflight/<workspace>/<item>/` | The screenshots or the crash log of a [TestFlight item](builds.md#testflight-feedback), to attach to its issue, for 60 days. |
 | `~/.local/share/superlinear/daemon.lock` | Held by the running daemon, so that a second one exits. |
 | `~/.local/share/superlinear/runs/` | Each run's prompt, and its exit status once it ends. A planning job also keeps its context and its proposals file until they are taken in, and a roadmap session its context, its scripts and its roadmap file until it ends. |
 | `~/.local/share/superlinear/daemon.log` | The daemon's output. |

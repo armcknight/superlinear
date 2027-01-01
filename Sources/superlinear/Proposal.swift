@@ -153,11 +153,14 @@ struct ProposalSource: Codable, Sendable, Equatable {
         case pullRequest, commitRange, agentSession, workflowRun
         /// A comment of the owner's in Linear, such as on the spec document.
         case comment
+        /// A tester's feedback or crash report in TestFlight.
+        case testFlight
     }
 
     var kind: Kind
     /// The pull request URL, the commit range such as `abc123..def456`, the
-    /// agent's session ID, the workflow run's URL, or the comment's URL.
+    /// agent's session ID, the workflow run's URL, the comment's URL, or the
+    /// TestFlight item's link in App Store Connect.
     var value: String
     /// A link to the commit range or the session, when there is one. A pull
     /// request's or a workflow run's value is its link.
@@ -175,7 +178,7 @@ struct ProposalSource: Codable, Sendable, Equatable {
         self.pullRequest = pullRequest
     }
 
-    var link: String? { [.pullRequest, .workflowRun, .comment].contains(kind) ? value : url }
+    var link: String? { [.pullRequest, .workflowRun, .comment, .testFlight].contains(kind) ? value : url }
 
     /// The line added to what superlinear writes, saying where it came from.
     var line: String {
@@ -185,6 +188,7 @@ struct ProposalSource: Codable, Sendable, Equatable {
         case .agentSession: "agent session \(value)"
         case .workflowRun: value
         case .comment: "a comment"
+        case .testFlight: "TestFlight feedback"
         }
         var source = if let link, link != text { "[\(text)](\(link))" } else { text }
         if let issue { source += " for \(issue)" }
@@ -239,6 +243,17 @@ struct ProposalDraft: Sendable, Equatable {
     /// record. Whether the target changed since is decided by its text, not
     /// by this time: see `ProposalEngine.apply`.
     var targetUpdatedAt: Date?
+    /// Files to attach to the issue a new issue's proposal creates, such as
+    /// a TestFlight screenshot.
+    var attachments: [ProposalAttachment]? = nil
+}
+
+/// A local file attached to the issue a proposal creates, when it is created.
+struct ProposalAttachment: Codable, Sendable, Equatable {
+    var path: String
+    /// Its name on the issue.
+    var title: String
+    var contentType: String
 }
 
 /// Where a pending proposal is shown in Linear, and from when. The owner
@@ -305,6 +320,8 @@ struct Proposal: Codable, Sendable, Equatable, Identifiable {
     /// For a new issue, the open issues and proposals that may be the same
     /// work, listed for the owner on the proposed issue.
     var possibleDuplicates: [PossibleDuplicate]?
+    /// Files to attach to the issue it creates, for a new issue.
+    var attachments: [ProposalAttachment]?
 
     /// Whether it waits for the owner's answer in Linear.
     var isPosted: Bool { status == .pending && post != nil }
@@ -321,6 +338,7 @@ struct Proposal: Codable, Sendable, Equatable, Identifiable {
         status = .pending
         self.trust = trust
         targetUpdatedAt = draft.targetUpdatedAt
+        attachments = draft.attachments
     }
 
     /// What makes two proposals the same, for refusing one rejected or
