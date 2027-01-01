@@ -86,14 +86,14 @@ struct Transcripts: Sendable {
         String(path.map { $0.isASCII && ($0.isLetter || $0.isNumber) ? $0 : "-" })
     }
 
-    func directories(forBranch branch: String) -> [String] {
-        guard !branch.isEmpty else { return [] }
-        let suffix = "-worktrees-" + Self.encoded(branch)
+    func directories(forBranch branch: GitBranch.Name) -> [String] {
+        guard !branch.rawValue.isEmpty else { return [] }
+        let suffix = "-worktrees-" + Self.encoded(branch.rawValue)
         return names.filter { $0.hasSuffix(suffix) }.sorted().map { "\(root)/\($0)" }
     }
 
     /// The usage of every session run on `branch`, or nil when none was found.
-    func usage(forBranch branch: String) -> AgentUsage? {
+    func usage(forBranch branch: GitBranch.Name) -> AgentUsage? {
         var transcripts: [(data: Data, isSubagent: Bool)] = []
         for directory in directories(forBranch: branch) {
             guard let enumerator = FileManager.default.enumerator(atPath: directory) else { continue }
@@ -138,7 +138,7 @@ struct WorkflowRun: Decodable, Sendable, Equatable {
         }
     }
 
-    let headBranch: String
+    let headBranch: GitBranch.Name
     let status: String
     let startedAt: Date?
     let updatedAt: Date?
@@ -149,14 +149,14 @@ struct WorkflowRun: Decodable, Sendable, Equatable {
     /// conclusion this build does not know.
     var conclusion: Conclusion? = nil
     var url: String? = nil
-    var headSha: String? = nil
+    var headSha: GitCommit.SHA? = nil
     var createdAt: Date? = nil
 
     static let jsonFields = "headBranch,status,startedAt,updatedAt,conclusion,workflowName,url"
 
     init(
-        headBranch: String, status: String, startedAt: Date?, updatedAt: Date?, workflowName: String? = nil,
-        conclusion: Conclusion? = nil, url: String? = nil, headSha: String? = nil, createdAt: Date? = nil
+        headBranch: GitBranch.Name, status: String, startedAt: Date?, updatedAt: Date?, workflowName: String? = nil,
+        conclusion: Conclusion? = nil, url: String? = nil, headSha: GitCommit.SHA? = nil, createdAt: Date? = nil
     ) {
         self.headBranch = headBranch
         self.status = status
@@ -171,14 +171,14 @@ struct WorkflowRun: Decodable, Sendable, Equatable {
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        headBranch = try container.decode(String.self, forKey: .headBranch)
+        headBranch = try container.decode(GitBranch.Name.self, forKey: .headBranch)
         status = try container.decode(String.self, forKey: .status)
         startedAt = try container.decodeIfPresent(Date.self, forKey: .startedAt)
         updatedAt = try container.decodeIfPresent(Date.self, forKey: .updatedAt)
         workflowName = try container.decodeIfPresent(String.self, forKey: .workflowName)
         conclusion = try container.decodeIfPresent(Conclusion.self, forKey: .conclusion)
         url = try container.decodeIfPresent(String.self, forKey: .url)
-        headSha = try container.decodeIfPresent(String.self, forKey: .headSha)
+        headSha = try container.decodeIfPresent(GitCommit.SHA.self, forKey: .headSha)
         createdAt = try container.decodeIfPresent(Date.self, forKey: .createdAt)
     }
 
@@ -194,7 +194,7 @@ struct WorkflowRun: Decodable, Sendable, Equatable {
     }
 
     /// The time finished runs took, summed per branch.
-    static func time(byBranch runs: [WorkflowRun]) -> [String: TimeInterval] {
+    static func time(byBranch runs: [WorkflowRun]) -> [GitBranch.Name: TimeInterval] {
         runs.reduce(into: [:]) { totals, run in
             if let duration = run.duration { totals[run.headBranch, default: 0] += duration }
         }

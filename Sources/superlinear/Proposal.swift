@@ -48,7 +48,7 @@ extension ProposalKind {
     /// Why a proposal of such a kind is moot on an issue in `stateType`, or
     /// nil while the issue is open, or in a state type this build does not
     /// know.
-    static func closedReason(_ stateType: LinearStateType?, identifier: String) -> String? {
+    static func closedReason(_ stateType: LinearStateType?, identifier: LinearIssue.Identifier) -> String? {
         switch stateType {
         case .completed: "\(identifier) was completed in Linear"
         case .canceled: "\(identifier) was canceled in Linear"
@@ -213,7 +213,7 @@ enum ProposalPayload: Codable, Sendable, Equatable {
     case closeIssue
     /// `type` is one of Linear's relation types: `blocks`, `duplicate`,
     /// `related` or `similar`. The target is the relation's first issue.
-    case addRelation(relatedIssueId: LinearIssue.ID, type: String)
+    case addRelation(relatedIssueId: LinearIssue.ID, type: LinearRelationType)
     case promoteIssue
     case changeSpec(oldText: String, newText: String)
     /// `overviewIssueId` is the project's overview issue, on which the update
@@ -272,7 +272,9 @@ struct ProposalPost: Codable, Sendable, Equatable {
     var form: Form
     /// The issue created, or the issue the comment is on.
     var issueId: LinearIssue.ID
-    var issueIdentifier: String?
+    var issueIdentifier: LinearIssue.Identifier?
+    /// The issue's identifier, or its ID when the identifier is unknown.
+    var issueName: String { issueIdentifier?.rawValue ?? issueId.rawValue }
     /// The comment, for a `comment`.
     var commentId: LinearComment.ID?
     /// A link to the issue or the comment.

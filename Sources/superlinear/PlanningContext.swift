@@ -89,7 +89,7 @@ struct PlanningPullRequest: Codable, Sendable, Equatable {
     var number: PullRequest.Number
     var title: String
     var url: String
-    var headRefName: String
+    var headRefName: GitBranch.Name
 }
 
 /// A commit on the default branch.
@@ -110,7 +110,7 @@ struct PlanningContext: Codable, Sendable, Equatable {
     var workspace: String
     /// Why the job runs, as `PlanningTrigger` describes it.
     var trigger: String
-    var defaultBranch: String
+    var defaultBranch: GitBranch.Name
     var worktreePath: String
     /// The default branch's head on the remote, or locally when there is none.
     var head: GitCommit.SHA
@@ -157,7 +157,7 @@ protocol PlanningReading: Sendable {
 
 enum PlanningError: Error, CustomStringConvertible {
     case noDefaultBranch(String)
-    case noWorktree(branch: String, repoPath: String)
+    case noWorktree(branch: GitBranch.Name, repoPath: String)
     case noHead(String)
     case noOutput(String)
 
@@ -175,13 +175,13 @@ enum PlanningError: Error, CustomStringConvertible {
 enum PlanningGit {
     /// The branch `origin/HEAD` points at, or else `main` or `master`,
     /// whichever exists.
-    static func defaultBranch(repoPath: String) -> String? {
+    static func defaultBranch(repoPath: String) -> GitBranch.Name? {
         Git.defaultBranch(in: repoPath)
-            ?? ["main", "master"].first { Git.run(["rev-parse", "--verify", "--quiet", "refs/heads/\($0)"], in: repoPath) != nil }
+            ?? [GitBranch.Name("main"), GitBranch.Name("master")].first { Git.run(["rev-parse", "--verify", "--quiet", "refs/heads/\($0)"], in: repoPath) != nil }
     }
 
     /// The path of the worktree that has `branch` checked out.
-    static func worktree(of branch: String, repoPath: String) -> String? {
+    static func worktree(of branch: GitBranch.Name, repoPath: String) -> String? {
         guard let list = Git.run(["worktree", "list", "--porcelain"], in: repoPath) else { return nil }
         var path: String?
         for line in list.split(separator: "\n", omittingEmptySubsequences: false) {
@@ -195,7 +195,7 @@ enum PlanningGit {
     }
 
     /// The remote's ref for `branch` when there is one, else the local branch.
-    static func ref(of branch: String, repoPath: String) -> String {
+    static func ref(of branch: GitBranch.Name, repoPath: String) -> String {
         let remote = "refs/remotes/origin/\(branch)"
         return Git.run(["rev-parse", "--verify", "--quiet", remote], in: repoPath) != nil ? remote : "refs/heads/\(branch)"
     }
@@ -203,7 +203,7 @@ enum PlanningGit {
     /// The head of `branch` on the remote, asked with `git ls-remote` so that
     /// a poll fetches nothing, or, when the remote cannot be asked, the head
     /// of `ref(of:)`. Nil when neither is known.
-    static func head(of branch: String, repoPath: String) -> GitCommit.SHA? {
+    static func head(of branch: GitBranch.Name, repoPath: String) -> GitCommit.SHA? {
         if let answer = Git.run(["ls-remote", "--heads", "origin", "refs/heads/\(branch)"], in: repoPath),
            let sha = answer.split(whereSeparator: { $0 == "\t" || $0 == "\n" }).first, sha.count == 40 {
             return GitCommit.SHA(rawValue: String(sha))
@@ -275,7 +275,7 @@ struct MergedPullRequest: Decodable, Sendable, Equatable {
     var number: PullRequest.Number
     var title: String
     var url: String
-    var headRefName: String
+    var headRefName: GitBranch.Name
     var mergeCommit: Commit?
 
     struct Commit: Decodable, Sendable, Equatable {
@@ -285,9 +285,9 @@ struct MergedPullRequest: Decodable, Sendable, Equatable {
     static let jsonFields = "number,title,url,headRefName,mergeCommit"
 
     /// The newest 100 pull requests merged into `base`, from `gh`.
-    static func list(base: String, repoPath: String) throws -> [MergedPullRequest] {
+    static func list(base: GitBranch.Name, repoPath: String) throws -> [MergedPullRequest] {
         let data = try GitHubCLI.run(
-            ["pr", "list", "--state", "merged", "--base", base, "--limit", "100", "--json", jsonFields], in: repoPath)
+            ["pr", "list", "--state", "merged", "--base", base.rawValue, "--limit", "100", "--json", jsonFields], in: repoPath)
         return try JSONDecoder().decode([MergedPullRequest].self, from: data)
     }
 }
@@ -297,7 +297,7 @@ struct PlanningGatherer: Sendable {
     let workspace: WorkspaceConfig
     let linear: any PlanningReading
     /// The pull requests merged into a base branch in a repository.
-    var mergedPullRequests: @Sendable (_ base: String, _ repoPath: String) throws -> [MergedPullRequest] = MergedPullRequest.list
+    var mergedPullRequests: @Sendable (_ base: GitBranch.Name, _ repoPath: String) throws -> [MergedPullRequest] = MergedPullRequest.list
     /// Whether to fetch the default branch first.
     var fetch = true
 
@@ -314,7 +314,7 @@ struct PlanningGatherer: Sendable {
         if let head = PlanningGit.head(of: branch, repoPath: repoPath), head != PlanningHistory.lastHead(history) {
             return .newCommits(head)
         }
-        let completed = try await linear.completedIssues(teamIds: workspace.watchedTeams, after: last.endedAt)
+        let completed = try await linear.completedIssues(teamIds: workspace.teamIds, after: last.endedAt)
         return completed.isEmpty ? nil : .completedIssues(completed)
     }
 
@@ -329,7 +329,7 @@ struct PlanningGatherer: Sendable {
             throw PlanningError.noWorktree(branch: branch, repoPath: repoPath)
         }
         var warnings: [String] = []
-        if fetch, Git.run(["fetch", "--quiet", "origin", branch], in: repoPath) == nil {
+        if fetch, Git.run(["fetch", "--quiet", "origin", branch.rawValue], in: repoPath) == nil {
             warnings.append("Could not fetch \(branch); the commits are those known locally")
         }
         let ref = PlanningGit.ref(of: branch, repoPath: repoPath)
@@ -341,7 +341,7 @@ struct PlanningGatherer: Sendable {
         let lookback = now.addingTimeInterval(-PlanningHistory.firstJobLookback)
         var commits = PlanningGit.commits(repoPath: repoPath, since: since, through: ref, notBefore: lookback)
 
-        let teamIds = workspace.watchedTeams
+        let teamIds = workspace.teamIds
         let issues = try await linear.planningIssues(teamIds: teamIds)
         let teams = try await linear.planningTeams(ids: teamIds)
         let projectIds = Array(Set(issues.compactMap(\.projectId))).sorted()
@@ -366,7 +366,7 @@ struct PlanningGatherer: Sendable {
             let pullRequest = pullRequests[commits[index].sha]
             commits[index].pullRequest = pullRequest
             commits[index].issues = PlanningGit.identifiers(
-                in: [pullRequest?.headRefName, pullRequest?.title, commits[index].subject, commits[index].body].compactMap { $0 },
+                in: [pullRequest?.headRefName.rawValue, pullRequest?.title, commits[index].subject, commits[index].body].compactMap { $0 },
                 keys: keys)
         }
 

@@ -18,9 +18,7 @@ struct WorkspaceConfig: Decodable, Sendable {
     let name: String
     let apiKey: String
     let repoPath: String
-    let teamIds: [String]
-    /// `teamIds` as Linear's API takes them.
-    var watchedTeams: [LinearTeam.ID] { teamIds.map { LinearTeam.ID(rawValue: $0) } }
+    let teamIds: [LinearTeam.ID]
     let pollIntervalSeconds: Int
     let selection: IssueSelection
     /// Linear state types that mean "build this" in `ready` mode.
@@ -66,7 +64,7 @@ struct WorkspaceConfig: Decodable, Sendable {
         name = try container.decode(String.self, forKey: .name)
         apiKey = try container.decode(String.self, forKey: .apiKey)
         repoPath = try container.decode(String.self, forKey: .repoPath)
-        teamIds = try container.decodeIfPresent([String].self, forKey: .teamIds) ?? []
+        teamIds = try container.decodeIfPresent([LinearTeam.ID].self, forKey: .teamIds) ?? []
         pollIntervalSeconds = try container.decodeIfPresent(Int.self, forKey: .pollIntervalSeconds) ?? 60
         selection = try container.decodeIfPresent(IssueSelection.self, forKey: .selection) ?? .new
         // A state type Linear has not got, such as a typo, would make no

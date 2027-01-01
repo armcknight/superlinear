@@ -238,4 +238,41 @@ struct StateTests {
         #expect(state.handledIssueIds(workspace: "w") == ["SL-1", "SL-2", "SL-3"])
         #expect(state.handledIssueIds(workspace: "other").isEmpty)
     }
+
+    // The IDs, branches, sessions and commits in the state file are tagged
+    // types in the code. The file must keep the plain strings and object keys
+    // it had, so that a state file written before still loads, and one
+    // written now loads in an older daemon.
+    @Test("Tagged IDs keep the state file's plain strings and object keys")
+    func taggedFormat() throws {
+        let json = #"""
+            {"workspaces":{"w":{"processedIssueIds":["id-1"],"lastPollTimestamp":"2023-11-14T22:13:20Z",
+            "inFlight":{"id-2":{"issueId":"id-2","identifier":"SL-2","branchName":"linear/sl-2","sessionId":"s-2","resumes":0,
+            "conflict":{"number":4,"url":"u","baseBranch":"main","attempt":{"head":"h1","base":"b1"}}}},
+            "pendingMerges":{"id-3":{"issueId":"id-3","identifier":"SL-3","branchName":"linear/sl-3"}},
+            "linkedPullRequests":{"id-3":["https://github.com/o/r/pull/3"]},
+            "autoMergeTurn":{"issueId":"id-3","number":3,"updatedHead":"h3"}}}}
+            """#
+        let state = try State.decoded(from: Data(json.utf8))
+        let workspace = try #require(state.workspaces["w"])
+        #expect(workspace.processedIssueIds == ["id-1"])
+        let run = try #require(workspace.inFlight["id-2"])
+        #expect(run.branchName == "linear/sl-2" && run.sessionId == "s-2")
+        #expect(run.conflict?.baseBranch == "main" && run.conflict?.attempt == ConflictAttempt(head: "h1", base: "b1"))
+        #expect(workspace.pendingMerges["id-3"]?.branchName == "linear/sl-3")
+        #expect(workspace.linkedPullRequests["id-3"] == ["https://github.com/o/r/pull/3"])
+        #expect(workspace.autoMergeTurn?.updatedHead == "h3")
+
+        let file = try #require(try JSONSerialization.jsonObject(with: state.encoded()) as? [String: Any])
+        let written = try #require((file["workspaces"] as? [String: Any])?["w"] as? [String: Any])
+        #expect(written["processedIssueIds"] as? [String] == ["id-1"])
+        #expect((written["inFlight"] as? [String: Any])?.keys.sorted() == ["id-2"])
+        #expect((written["pendingMerges"] as? [String: Any])?.keys.sorted() == ["id-3"])
+        #expect(written["linkedPullRequests"] as? [String: [String]] == ["id-3": ["https://github.com/o/r/pull/3"]])
+        let writtenRun = try #require((written["inFlight"] as? [String: Any])?["id-2"] as? [String: Any])
+        #expect(writtenRun["issueId"] as? String == "id-2")
+        #expect(writtenRun["branchName"] as? String == "linear/sl-2")
+        #expect(writtenRun["sessionId"] as? String == "s-2")
+        #expect((writtenRun["conflict"] as? [String: Any])?["baseBranch"] as? String == "main")
+    }
 }

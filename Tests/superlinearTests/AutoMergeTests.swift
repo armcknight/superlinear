@@ -14,8 +14,8 @@ struct AutoMergeTests {
     private let passing: [ReviewablePullRequest.Check] = [.init(status: "COMPLETED", conclusion: "SUCCESS")]
 
     private func pullRequest(
-        _ number: PullRequest.Number = 7, state: PullRequest.State = .open, draft: Bool? = false, base: String? = "main", mergeable: String? = "MERGEABLE",
-        checks: [ReviewablePullRequest.Check]? = nil, head: String? = "abc1234"
+        _ number: PullRequest.Number = 7, state: PullRequest.State = .open, draft: Bool? = false, base: GitBranch.Name? = "main", mergeable: String? = "MERGEABLE",
+        checks: [ReviewablePullRequest.Check]? = nil, head: GitCommit.SHA? = "abc1234"
     ) -> PullRequest {
         PullRequest(
             number: number, url: "https://github.com/o/r/pull/\(number)", state: state, headRefName: "b", isDraft: draft,

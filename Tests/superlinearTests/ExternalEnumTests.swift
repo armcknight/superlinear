@@ -63,7 +63,7 @@ struct ExternalEnumTests {
             pullRequests: pullRequests, protected: [], inFlight: [], worktreesRoot: "/repo/worktrees")
         #expect(stale.isEmpty)
         let issue = LinearIssueStatus(
-            id: "a", identifier: "SPL-1", title: "", branchName: "b", state: .init(name: "In Progress", type: "started"))
+            id: "a", identifier: "SPL-1", title: "", branchName: "b", state: .init(name: "In Progress", type: .started))
         #expect(StartedIssueSweep.completingMerge(issue, pullRequests) == nil)
     }
 
@@ -74,5 +74,15 @@ struct ExternalEnumTests {
          "teamId": "t", "teamKey": "SPL", "labels": [], "relations": [], "updatedAt": "2026-10-16T09:00:00Z"}
         """)
         #expect(issue.stateType == nil)
+    }
+
+    @Test("An issue's state type Linear adds later is nil, and the issue counts as open")
+    func issueStatusStateType() throws {
+        let issue = try decode(LinearIssueStatus.self, """
+        {"id": "a", "identifier": "SPL-1", "title": "", "branchName": "b", "state": {"name": "Queued", "type": "brand_new"}}
+        """)
+        #expect(issue.state.type == nil)
+        #expect(!issue.isClosed)
+        #expect(!issue.isCompleted)
     }
 }

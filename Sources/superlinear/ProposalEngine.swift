@@ -3,7 +3,7 @@ import Foundation
 /// An issue as an edit needs it: its text, labels and when it last changed.
 struct EditableIssue: Sendable, Equatable {
     var id: LinearIssue.ID
-    var identifier: String
+    var identifier: LinearIssue.Identifier
     var description: String
     var updatedAt: Date
     var labels: [String]
@@ -23,7 +23,7 @@ struct EditableIssue: Sendable, Equatable {
 /// may be the same work.
 struct IssueMatch: Sendable, Equatable {
     var id: LinearIssue.ID
-    var identifier: String
+    var identifier: LinearIssue.Identifier
     var title: String
     var description: String = ""
     var url: String?
@@ -56,7 +56,7 @@ struct TeamStates: Sendable, Equatable {
 /// What Linear answered when an issue was created.
 struct CreatedIssue: Sendable, Equatable {
     var id: LinearIssue.ID
-    var identifier: String
+    var identifier: LinearIssue.Identifier
     var url: String?
     var response: JSONValue
 }
@@ -91,7 +91,7 @@ struct ProposalIssueSnapshot: Sendable, Equatable {
     }
 
     var id: LinearIssue.ID
-    var identifier: String
+    var identifier: LinearIssue.Identifier
     /// Nil for a type this build does not know.
     var stateType: LinearStateType?
     var labels: [String]
@@ -101,7 +101,7 @@ struct ProposalIssueSnapshot: Sendable, Equatable {
 
     struct Related: Sendable, Equatable {
         var id: LinearIssue.ID
-        var identifier: String
+        var identifier: LinearIssue.Identifier
     }
 }
 
@@ -135,7 +135,7 @@ protocol LinearWriting: Sendable {
     func completeIssue(id: LinearIssue.ID) async throws -> Bool
     /// Moves the issue to its team's first state of `type`.
     func moveIssue(id: LinearIssue.ID, toFirst type: LinearStateType) async throws -> JSONValue
-    func createRelation(issueId: LinearIssue.ID, relatedIssueId: LinearIssue.ID, type: String) async throws -> JSONValue
+    func createRelation(issueId: LinearIssue.ID, relatedIssueId: LinearIssue.ID, type: LinearRelationType) async throws -> JSONValue
     func createComment(issueId: LinearIssue.ID, body: String) async throws -> CreatedComment
     func updateComment(id: LinearComment.ID, body: String) async throws -> JSONValue
     /// A reply in the thread whose first comment is `parentId`.
@@ -304,7 +304,7 @@ struct ProposalEngine: Sendable {
                 if !issue.handsOff {
                     return .draft(ProposalDraft(
                         payload: IssueMerge.edit(issue, adding: section),
-                        target: .issue(issue.id, name: issue.identifier),
+                        target: .issue(issue.id, name: issue.identifier.rawValue),
                         reason: "\(match.identifier) is the same work as the proposed issue \"\(title)\", which adds to it. \(draft.reason)",
                         source: draft.source,
                         targetUpdatedAt: issue.updatedAt
@@ -315,7 +315,7 @@ struct ProposalEngine: Sendable {
                 return .screening(.skip(reason: "\(match.identifier) is already open: \(match.title)"))
             }
             return .draft(ProposalDraft(
-                payload: .addRelation(relatedIssueId: match.id, type: "related"),
+                payload: .addRelation(relatedIssueId: match.id, type: .related),
                 target: .issue(relatedIssueId),
                 reason: "\(match.identifier) already covers the proposed issue \"\(title)\". \(draft.reason)",
                 source: draft.source
@@ -389,7 +389,7 @@ struct ProposalEngine: Sendable {
 
     private enum Outcome {
         case applied(JSONValue)
-        case handsOff(String)
+        case handsOff(LinearIssue.Identifier)
         /// The issue is completed, canceled or a duplicate, for this reason.
         case closed(String)
         /// The target changed in Linear; `updatedAt` is its time now, and
@@ -426,7 +426,7 @@ struct ProposalEngine: Sendable {
             let current = issue.createdBySuperlinear ? issue.description : ManagedBlock.contents(of: issue.description) ?? ""
             if Self.differs(current, oldText) {
                 return .changed(
-                    changedNote(target, name: issue.identifier), updatedAt: issue.updatedAt,
+                    changedNote(target, name: issue.identifier.rawValue), updatedAt: issue.updatedAt,
                     payload: .editIssue(oldText: current, newText: newText))
             }
             let description = issue.createdBySuperlinear ? newText : ManagedBlock.replacing(in: issue.description, with: newText)

@@ -288,7 +288,7 @@ struct ProposalPoster: Sendable {
     /// The identifier of a relation's other issue, when Linear has it.
     private func relatedName(_ proposal: Proposal) async -> String? {
         guard case .addRelation(let relatedIssueId, _) = proposal.payload else { return nil }
-        return try? await linear.editableIssue(id: relatedIssueId).identifier
+        return try? await linear.editableIssue(id: relatedIssueId).identifier.rawValue
     }
 
     /// Marks a proposal the owner answered, or that expired, in Linear: a

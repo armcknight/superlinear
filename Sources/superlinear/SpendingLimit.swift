@@ -27,7 +27,7 @@ enum SpendingLimit {
 
     /// The latest run of each workflow on each of `branches`, where it failed:
     /// the runs whose annotations may tell of the spending limit.
-    static func failingRuns(_ runs: [WorkflowRunSummary], branches: Set<String>) -> [WorkflowRunSummary] {
+    static func failingRuns(_ runs: [WorkflowRunSummary], branches: Set<GitBranch.Name>) -> [WorkflowRunSummary] {
         var latest: [String: WorkflowRunSummary] = [:]
         for run in runs where branches.contains(run.headBranch) {
             let key = "\(run.headBranch)\u{0}\(run.workflowName ?? "")"
@@ -112,7 +112,7 @@ enum SpendingLimit {
 /// A workflow run as `gh run list` reports it, to look for stopped ones.
 struct WorkflowRunSummary: Decodable, Sendable, Equatable {
     let databaseId: WorkflowRun.ID
-    let headBranch: String
+    let headBranch: GitBranch.Name
     let workflowName: String?
     /// Nil for a status GitHub added since.
     let status: WorkflowRun.Status?
@@ -123,7 +123,7 @@ struct WorkflowRunSummary: Decodable, Sendable, Equatable {
     let attempt: Int?
 
     init(
-        databaseId: WorkflowRun.ID, headBranch: String, workflowName: String?, status: WorkflowRun.Status?,
+        databaseId: WorkflowRun.ID, headBranch: GitBranch.Name, workflowName: String?, status: WorkflowRun.Status?,
         conclusion: WorkflowRun.Conclusion?, createdAt: Date, attempt: Int?
     ) {
         self.databaseId = databaseId
@@ -139,7 +139,7 @@ struct WorkflowRunSummary: Decodable, Sendable, Equatable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         databaseId = try container.decode(WorkflowRun.ID.self, forKey: .databaseId)
-        headBranch = try container.decode(String.self, forKey: .headBranch)
+        headBranch = try container.decode(GitBranch.Name.self, forKey: .headBranch)
         workflowName = try container.decodeIfPresent(String.self, forKey: .workflowName)
         status = try container.decodeIfPresent(WorkflowRun.Status.self, forKey: .status)
         conclusion = try container.decodeIfPresent(WorkflowRun.Conclusion.self, forKey: .conclusion)
@@ -155,13 +155,13 @@ struct WorkflowRunSummary: Decodable, Sendable, Equatable {
 /// A workflow run whose jobs the spending limit stopped.
 struct StoppedRun: Codable, Sendable, Equatable {
     var id: WorkflowRun.ID
-    var branch: String
+    var branch: GitBranch.Name
     var workflow: String?
     var createdAt: Date
     /// The run's attempt when it was found stopped, or rerun.
     var attempt: Int
 
-    init(id: WorkflowRun.ID, branch: String, workflow: String?, createdAt: Date, attempt: Int) {
+    init(id: WorkflowRun.ID, branch: GitBranch.Name, workflow: String?, createdAt: Date, attempt: Int) {
         self.id = id
         self.branch = branch
         self.workflow = workflow
@@ -228,14 +228,14 @@ struct SpendingLimitStop: Codable, Sendable, Equatable {
     /// The runs to rerun once `started`'s jobs started: newest first, at most
     /// one for each branch, and none on its branch, which ran again.
     func othersToRerun(after started: StoppedRun) -> [StoppedRun] {
-        var branches: Set<String> = [started.branch]
+        var branches: Set<GitBranch.Name> = [started.branch]
         return runs.filter { run in
             run.id != started.id && branches.insert(run.branch).inserted
         }
     }
 
     /// The branches whose CI the limit stopped.
-    var branches: Set<String> { Set(runs.map(\.branch)) }
+    var branches: Set<GitBranch.Name> { Set(runs.map(\.branch)) }
 
     /// The line `superlinear status` prints about the stops in all
     /// repositories, or nil when there are none.

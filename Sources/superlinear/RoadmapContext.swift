@@ -28,7 +28,7 @@ struct RoadmapPullRequest: Codable, Sendable, Equatable {
 /// `superlinear status` and the planning job make.
 struct RoadmapWorkspace: Codable, Sendable, Equatable {
     var name: String
-    var defaultBranch: String?
+    var defaultBranch: GitBranch.Name?
     var head: GitCommit.SHA?
     /// The worktree with the default branch checked out, or the repository.
     var worktreePath: String
@@ -125,8 +125,8 @@ enum RoadmapGatherer {
         var issues: [PlanningIssue] = []
         var teams: [PlanningTeam] = []
         do {
-            issues = try await linear.planningIssues(teamIds: workspace.watchedTeams)
-            teams = try await linear.planningTeams(ids: workspace.watchedTeams)
+            issues = try await linear.planningIssues(teamIds: workspace.teamIds)
+            teams = try await linear.planningTeams(ids: workspace.teamIds)
         } catch {
             warnings.append("Could not read the open issues from Linear: \(error)")
         }
@@ -137,7 +137,7 @@ enum RoadmapGatherer {
         var worktree = repoPath
         if let branch {
             worktree = PlanningGit.worktree(of: branch, repoPath: repoPath) ?? repoPath
-            if Git.run(["fetch", "--quiet", "origin", branch], in: repoPath) == nil {
+            if Git.run(["fetch", "--quiet", "origin", branch.rawValue], in: repoPath) == nil {
                 warnings.append("Could not fetch \(branch); its commits are those known locally")
             }
             let ref = PlanningGit.ref(of: branch, repoPath: repoPath)
@@ -171,7 +171,7 @@ enum RoadmapGatherer {
             guard let post = proposal.post else { return nil }
             return RoadmapProposal(
                 kind: proposal.kind, reason: proposal.reason, form: post.form,
-                issue: post.issueIdentifier.map { LinearIssue.Identifier(rawValue: $0) }, url: post.url)
+                issue: post.issueIdentifier, url: post.url)
         }
 
         return RoadmapWorkspace(

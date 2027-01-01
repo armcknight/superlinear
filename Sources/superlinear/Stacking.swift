@@ -89,8 +89,8 @@ enum Stacking {
         let depth = blocker.stackDepth + 1
         guard depth <= maxDepth else { return .failure(.tooDeep(depth)) }
         return .success(StackBase(
-            identifier: blocker.identifier, branch: GitBranch.Name(rawValue: blocker.branchName), number: pullRequest.number,
-            url: pullRequest.url, depth: blocker.stackDepth, baseHead: pullRequest.headRefOid.map { GitCommit.SHA(rawValue: $0) },
+            identifier: blocker.identifier, branch: blocker.branchName, number: pullRequest.number,
+            url: pullRequest.url, depth: blocker.stackDepth, baseHead: pullRequest.headRefOid,
             drafted: nil
         ))
     }
@@ -104,12 +104,12 @@ enum Stacking {
     ) -> StackAction {
         // The owner moved it off the lower branch: treat the lower one as
         // merged into the new base, which is now the branch to keep up with.
-        if let base = pullRequest.baseRefName, base != stack.branch.rawValue {
-            return .lowerMerged(base: GitBranch.Name(rawValue: base), retarget: false)
+        if let base = pullRequest.baseRefName, base != stack.branch {
+            return .lowerMerged(base: base, retarget: false)
         }
         switch MergeStatus.of(lower) {
         case .merged(let merged):
-            return .lowerMerged(base: merged.baseRefName.map { GitBranch.Name(rawValue: $0) } ?? defaultBranch, retarget: true)
+            return .lowerMerged(base: merged.baseRefName ?? defaultBranch, retarget: true)
         case .closed:
             return stack.drafted == true ? .none : .lowerClosed
         case .missing:
@@ -126,12 +126,12 @@ enum Stacking {
     /// Creates `branch` from the head of `base` on `origin`, fetched first,
     /// and returns that head. Nil, and nothing done, when the branch exists
     /// already, as after a resume.
-    static func createBranch(_ branch: String, from base: GitBranch.Name, repoPath: String) throws -> GitCommit.SHA? {
+    static func createBranch(_ branch: GitBranch.Name, from base: GitBranch.Name, repoPath: String) throws -> GitCommit.SHA? {
         if Git.run(["rev-parse", "--verify", "--quiet", "refs/heads/\(branch)^{commit}"], in: repoPath) != nil {
             return nil
         }
         try run(["fetch", "--quiet", "origin", base.rawValue], in: repoPath)
-        try run(["branch", branch, "refs/remotes/origin/\(base)"], in: repoPath)
+        try run(["branch", branch.rawValue, "refs/remotes/origin/\(base)"], in: repoPath)
         return GitCommit.SHA(rawValue: try output(["rev-parse", "--verify", "refs/remotes/origin/\(base)^{commit}"], in: repoPath))
     }
 
@@ -148,7 +148,7 @@ enum Stacking {
     /// Merges `origin/<base>` into the branch checked out at `worktree`
     /// with a merge commit, never a rebase, and pushes it. A merge that
     /// conflicts is aborted. The worktree must be clean, as an agent leaves it.
-    static func mergeBase(_ base: GitBranch.Name, into branch: String, worktree: String) throws -> MergeOutcome {
+    static func mergeBase(_ base: GitBranch.Name, into branch: GitBranch.Name, worktree: String) throws -> MergeOutcome {
         try run(["fetch", "--quiet", "origin", base.rawValue], in: worktree)
         let status = try output(["status", "--porcelain", "--untracked-files=no"], in: worktree)
         guard status.isEmpty else {

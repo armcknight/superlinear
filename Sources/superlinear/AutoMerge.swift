@@ -11,7 +11,7 @@ enum AutoMerge {
     enum Decision: Equatable {
         /// Squash-merge it, provided its branch still points at `head` and
         /// holds the default branch.
-        case merge(head: String)
+        case merge(head: GitCommit.SHA)
         /// Not yet, for this reason, but nothing needs doing: its checks are
         /// running or not reported yet, or GitHub has not worked out whether
         /// it merges cleanly.
@@ -25,7 +25,7 @@ enum AutoMerge {
     /// checks, may merge now. One stacked on another pull request waits for
     /// that one to merge and for the daemon to retarget it at
     /// `defaultBranch`.
-    static func decision(for pullRequest: PullRequest, defaultBranch: String) -> Decision {
+    static func decision(for pullRequest: PullRequest, defaultBranch: GitBranch.Name) -> Decision {
         guard pullRequest.state == .open else { return .blocked("it is not open") }
         if pullRequest.isDraft == true { return .blocked("it is a draft") }
         guard let base = pullRequest.baseRefName else { return .blocked("its base branch is unknown") }
@@ -75,7 +75,7 @@ enum AutoMerge {
     /// What the merge queue does this poll, given whose turn it is. A turn
     /// whose pull request is blocked, merged, closed or busy with an agent
     /// ends, and the next pull request in line takes it.
-    static func plan(turn: Turn?, candidates: [Candidate], defaultBranch: String) -> Plan {
+    static func plan(turn: Turn?, candidates: [Candidate], defaultBranch: GitBranch.Name) -> Plan {
         let current = turn.flatMap { turn in
             candidates.first { $0.pending.issueId == turn.issueId && $0.pullRequest.number == turn.number }
         }
@@ -103,11 +103,11 @@ enum AutoMerge {
     /// the default branch, and waiting for CI on that to merge. Kept in the
     /// state file, so the queue keeps its place across polls and restarts.
     struct Turn: Codable, Sendable, Equatable {
-        var issueId: String
+        var issueId: LinearIssue.ID
         var number: PullRequest.Number
         /// The commit the daemon pushed when it merged the base branch in,
         /// whose CI decides the merge. Nil when the branch was up to date.
-        var updatedHead: String? = nil
+        var updatedHead: GitCommit.SHA? = nil
     }
 
     /// Squash-merges pull request `number`, as the repositories do, only if
@@ -117,7 +117,7 @@ enum AutoMerge {
     /// bypass it: agents open pull requests as the owner, whose own approval
     /// GitHub never counts, and with `mergePullRequest` at `auto` no one
     /// else reviews them. The daemon checked CI and conflicts itself.
-    static func mergeArguments(number: PullRequest.Number, head: String) -> [String] {
-        ["gh", "pr", "merge", "\(number)", "--squash", "--admin", "--match-head-commit", head]
+    static func mergeArguments(number: PullRequest.Number, head: GitCommit.SHA) -> [String] {
+        ["gh", "pr", "merge", "\(number)", "--squash", "--admin", "--match-head-commit", head.rawValue]
     }
 }
