@@ -21,6 +21,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   team, as they have no Linear issue. `superlinear status` lists them as
   `GH-<number>`.
 
+## [4.0.1] 2026-12-31
+
+### Fixed
+
+- An approved edit or spec change is no longer asked again each time because superlinear's own comments and labels made the issue newer in Linear: only a change to the text it replaces sends it back.
+
 ## [4.0.0] 2026-12-19
 
 ### Changed

@@ -173,11 +173,6 @@ struct ProposalEngine: Sendable {
     static let proposedLabel = "superlinear: proposed"
     /// The label on an issue that proposes a spec change.
     static let specLabel = "superlinear: spec"
-    /// The state file keeps dates to the second, and Linear to the
-    /// millisecond, so an `updatedAt` within this much of the one proposed
-    /// counts as the same.
-    static let updatedAtTolerance: TimeInterval = 1
-
     let workspace: String
     let autonomy: Autonomy
     let linear: any LinearWriting
@@ -322,9 +317,13 @@ struct ProposalEngine: Sendable {
     /// for review when its target changed since it was proposed, or with the
     /// error when the write failed. Each applied change goes in the audit log.
     ///
-    /// A proposal sent back for review takes the target's `updatedAt` as it
-    /// is now, so that approving it again applies it to the target as the
-    /// owner saw it, unless it changes once more.
+    /// A target changed when the fields the proposal writes changed: an
+    /// issue's description or a spec's text no longer holds the proposal's
+    /// old text. Other changes, such as a comment, a reaction or a label,
+    /// superlinear's own included, do not count. A proposal sent back for
+    /// review takes the text as it is now as its old text, so that approving
+    /// it again applies it to the target as the owner saw it, unless that
+    /// text changes once more.
     func apply(_ proposal: Proposal, now: Date = Date()) async -> Proposal {
         var proposal = proposal
         proposal.lastError = nil
@@ -347,10 +346,11 @@ struct ProposalEngine: Sendable {
                 proposal.status = .rejected
                 proposal.decidedAt = now
                 proposal.rejectionReason = reason
-            case .changed(let note, let updatedAt):
+            case .changed(let note, let updatedAt, let payload):
                 proposal.trust = .review
                 proposal.reviewNote = note
                 proposal.targetUpdatedAt = updatedAt
+                if let payload { proposal.payload = payload }
             }
         } catch {
             proposal.lastError = "\(error)"
@@ -371,8 +371,9 @@ struct ProposalEngine: Sendable {
         case handsOff(String)
         /// The issue is completed, canceled or a duplicate, for this reason.
         case closed(String)
-        /// The target changed in Linear; `updatedAt` is its time now.
-        case changed(String, updatedAt: Date)
+        /// The target changed in Linear; `updatedAt` is its time now, and
+        /// `payload`, if any, the proposal against the target as it is now.
+        case changed(String, updatedAt: Date, payload: ProposalPayload? = nil)
     }
 
     private func write(_ proposal: Proposal) async throws -> Outcome {
@@ -395,24 +396,25 @@ struct ProposalEngine: Sendable {
 
         case .editIssue(let oldText, let newText):
             let issue = try await issue(target, for: proposal)
-            if let refusal = refusal(of: proposal, on: issue) { return refusal }
-            // Without the time it was proposed at, the text it was proposed
-            // against tells whether the issue changed.
+            if let refusal = refusal(on: issue) { return refusal }
+            // The text it replaces tells whether the issue changed.
             let current = issue.createdBySuperlinear ? issue.description : ManagedBlock.contents(of: issue.description) ?? ""
-            if proposal.targetUpdatedAt == nil, current != oldText {
-                return .changed(changedNote(target, name: issue.identifier), updatedAt: issue.updatedAt)
+            if Self.differs(current, oldText) {
+                return .changed(
+                    changedNote(target, name: issue.identifier), updatedAt: issue.updatedAt,
+                    payload: .editIssue(oldText: current, newText: newText))
             }
             let description = issue.createdBySuperlinear ? newText : ManagedBlock.replacing(in: issue.description, with: newText)
             return .applied(try await linear.updateIssueDescription(id: issue.id, description: description))
 
         case .closeIssue:
             let issue = try await issue(target, for: proposal)
-            if let refusal = refusal(of: proposal, on: issue) { return refusal }
+            if let refusal = refusal(on: issue) { return refusal }
             return .applied(try await linear.closeIssue(id: issue.id))
 
         case .promoteIssue:
             let issue = try await issue(target, for: proposal)
-            if let refusal = refusal(of: proposal, on: issue) { return refusal }
+            if let refusal = refusal(on: issue) { return refusal }
             guard issue.stateType == .backlog else {
                 return .changed("\(issue.identifier) is no longer in the backlog", updatedAt: issue.updatedAt)
             }
@@ -428,12 +430,10 @@ struct ProposalEngine: Sendable {
                 throw ProposalError.unsupportedTarget(proposal.kind, target.kind)
             }
             let spec = try await linear.spec(of: target)
-            let changed = if let proposed = proposal.targetUpdatedAt {
-                spec.updatedAt > proposed.addingTimeInterval(Self.updatedAtTolerance)
-            } else {
-                spec.content != oldText
+            if Self.differs(spec.content, oldText) {
+                return .changed(
+                    changedNote(target), updatedAt: spec.updatedAt, payload: .changeSpec(oldText: spec.content, newText: newText))
             }
-            if changed { return .changed(changedNote(target), updatedAt: spec.updatedAt) }
             return .applied(try await linear.updateSpec(of: target, content: newText))
 
         case .postProjectUpdate(let body, _):
@@ -450,16 +450,19 @@ struct ProposalEngine: Sendable {
     }
 
     /// Why a change to `issue` must not go ahead now, if it must not: the
-    /// issue is hands off, or it changed after the proposal was made.
-    private func refusal(of proposal: Proposal, on issue: EditableIssue) -> Outcome? {
+    /// issue is hands off, or completed, canceled or a duplicate.
+    private func refusal(on issue: EditableIssue) -> Outcome? {
         if issue.handsOff { return .handsOff(issue.identifier) }
         // Done with already: closing it would cancel finished work.
         if let reason = ProposalKind.closedReason(issue.stateType, identifier: issue.identifier) { return .closed(reason) }
-        if let proposed = proposal.targetUpdatedAt,
-           issue.updatedAt > proposed.addingTimeInterval(Self.updatedAtTolerance) {
-            return .changed(changedNote(proposal.target, name: issue.identifier), updatedAt: issue.updatedAt)
-        }
         return nil
+    }
+
+    /// Whether the text a proposal replaces differs from the text it was
+    /// proposed against. Whitespace at the ends does not count: Linear may
+    /// add or drop a trailing newline.
+    static func differs(_ current: String, _ proposed: String) -> Bool {
+        current.trimmingCharacters(in: .whitespacesAndNewlines) != proposed.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private func changedNote(_ target: ProposalTarget, name: String? = nil) -> String {
