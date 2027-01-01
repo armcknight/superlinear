@@ -112,30 +112,21 @@ struct WorkflowRun: Decodable, Sendable, Equatable {
     /// rerun` takes.
     typealias ID = Tagged<WorkflowRun, Int>
 
-    /// Where the run is, as `gh run list` reports it.
-    enum Status: String, Decodable, Sendable {
+    /// Where the run is, as `gh run list` reports it. A status GitHub adds
+    /// later decodes as nil.
+    enum Status: String, ExternalEnum {
         case queued, requested, waiting, pending, completed
         case inProgress = "in_progress"
-        /// A status GitHub added since.
-        case unknown
-
-        init(from decoder: Decoder) throws {
-            self = Self(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .unknown
-        }
     }
 
-    /// How a completed run ended, as `gh run list` reports it.
-    enum Conclusion: String, Sendable {
+    /// How a completed run ended, as `gh run list` reports it. `parse` gives
+    /// nil for the empty conclusion `gh` reports for a run still going, and
+    /// for one GitHub added since.
+    enum Conclusion: String, ExternalEnum {
         case success, failure, neutral, cancelled, skipped, stale
         case timedOut = "timed_out"
         case actionRequired = "action_required"
         case startupFailure = "startup_failure"
-
-        /// `gh`'s text for a conclusion, nil for the empty one it reports
-        /// for a run still going, and for one GitHub added since.
-        static func parse(_ text: String?) -> Conclusion? {
-            text.flatMap(Conclusion.init(rawValue:))
-        }
 
         /// Whether the run passed, or did nothing to fail.
         var isPassing: Bool {
@@ -185,7 +176,7 @@ struct WorkflowRun: Decodable, Sendable, Equatable {
         startedAt = try container.decodeIfPresent(Date.self, forKey: .startedAt)
         updatedAt = try container.decodeIfPresent(Date.self, forKey: .updatedAt)
         workflowName = try container.decodeIfPresent(String.self, forKey: .workflowName)
-        conclusion = .parse(try container.decodeIfPresent(String.self, forKey: .conclusion))
+        conclusion = try container.decodeIfPresent(Conclusion.self, forKey: .conclusion)
         url = try container.decodeIfPresent(String.self, forKey: .url)
         headSha = try container.decodeIfPresent(GitCommit.SHA.self, forKey: .headSha)
         createdAt = try container.decodeIfPresent(Date.self, forKey: .createdAt)

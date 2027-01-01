@@ -40,7 +40,8 @@ struct LinearThreadComment: Codable, Sendable, Equatable {
 struct IssueComments: Sendable, Equatable {
     var id: LinearIssue.ID
     var identifier: LinearIssue.Identifier
-    var stateType: LinearStateType
+    /// Nil for a type this build does not know.
+    var stateType: LinearStateType?
     var comments: [LinearThreadComment]
     var stateName: LinearState.Name? = nil
     var title: String = ""
@@ -412,7 +413,7 @@ enum CommentTriage {
     static func situation(_ issue: IssueComments, _ inputs: Inputs) -> IssueSituation {
         let id = issue.id
         if inputs.runs.contains(where: { $0.issueId == id }) { return .running }
-        if LinearStateType.closed.contains(issue.stateType) { return issue.stateType == .completed ? .done : .closed }
+        if LinearStateType.isClosed(issue.stateType) { return issue.stateType == .completed ? .done : .closed }
         if inputs.pendingMerges.contains(where: { $0.issueId == id }) { return .pullRequest }
         if issue.stateType == .started, inputs.ended.contains(where: { $0.issueId == issue.id }) { return .agentEnded }
         return .open
@@ -505,7 +506,7 @@ enum CommentTriage {
 
         let byId = Dictionary(issues.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         for ended in inputs.ended where !running.contains(ended.issueId) {
-            if let issue = byId[ended.issueId], LinearStateType.closed.contains(issue.stateType) { plan.finished.insert(ended.issueId) }
+            if let issue = byId[ended.issueId], LinearStateType.isClosed(issue.stateType) { plan.finished.insert(ended.issueId) }
         }
         return plan
     }

@@ -21,11 +21,13 @@ struct PullRequestTests {
         #expect(try PullRequestChecker.decodePullRequests(Data("[]".utf8)).isEmpty)
     }
 
-    @Test("An unknown state is an error rather than a guess")
-    func unknownStateThrows() {
-        #expect(throws: DecodingError.self) {
-            _ = try PullRequestChecker.decodePullRequests(Data(#"[{"number":1,"state":"DRAFT","url":"u"}]"#.utf8))
-        }
+    @Test("A state GitHub adds later decodes as nil, and counts as maybe open rather than closed")
+    func unknownStateDecodesAsNil() throws {
+        let pullRequests = try PullRequestChecker.decodePullRequests(Data(#"[{"number":1,"state":"DRAFT","url":"u"}]"#.utf8))
+        #expect(pullRequests.map(\.state) == [nil])
+        #expect(pullRequests.map(\.mayBeOpen) == [true])
+        let status = MergeStatus.of(pullRequests)
+        #expect(status == .open)
     }
 
     @Test("Open pull requests are listed with their branches, reviews and head commits")

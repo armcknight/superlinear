@@ -151,7 +151,7 @@ enum ProposalAnswer: Equatable {
         switch post.form {
         case .triageIssue:
             switch snapshot.stateType {
-            case .triage, .unknown: return .none
+            case .triage, nil: return .none
             case .canceled: return .reject(reason: "declined in Linear")
             case .duplicate: return .reject(reason: duplicateReason(snapshot))
             default: return .approve
@@ -159,7 +159,7 @@ enum ProposalAnswer: Equatable {
         case .backlogIssue:
             if snapshot.stateType == .canceled { return .reject(reason: "canceled in Linear") }
             if snapshot.stateType == .duplicate { return .reject(reason: duplicateReason(snapshot)) }
-            if snapshot.stateType == .unknown { return .none }
+            if snapshot.stateType == nil { return .none }
             let labeled = snapshot.labels.contains { $0.caseInsensitiveCompare(ProposalEngine.proposedLabel) == .orderedSame }
             return snapshot.stateType != .backlog || !labeled ? .approve : .none
         case .comment:
