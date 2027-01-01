@@ -264,6 +264,12 @@ enum IssueMerge {
         "### Also from \"\(title)\"\n\n\(added)"
     }
 
+    /// The line that names `attachments`, added for a repeated new issue
+    /// that says nothing new but has them; empty when there are none.
+    static func filesLine(_ attachments: [ProposalAttachment]) -> String {
+        attachments.isEmpty ? "" : "Attached: \(attachments.map(\.title).joined(separator: ", "))."
+    }
+
     /// `text` with `section` added at its end.
     static func appending(_ section: String, to text: String) -> String {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)

@@ -21,7 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   team, as they have no Linear issue, and one whose agent ends without a pull
   request gets no human label. `superlinear status` lists them as
   `GH-<number>`.
-- Testers' TestFlight feedback and crash reports become proposals of new issues, once a day, for each workspace whose project has templatr's `apple-app` component. Each has the build number, the device, the OS, the comment and a link to App Store Connect, and its screenshots or crash log are attached to the issue when it is created. A report that repeats an open issue or a pending proposal takes its files there with what it adds. See [TestFlight feedback](docs/builds.md#testflight-feedback).
+- Testers' TestFlight feedback and crash reports become proposals of new issues, once a day, for each workspace whose project has templatr's `apple-app` component. Each has the build number, the device, the OS, the comment and a link to App Store Connect, and its screenshots or crash log are attached to the issue when it is created. A report that repeats an open issue or a pending proposal takes its files there with what it adds, and one that adds no text but has new files, such as new screenshots, takes them there with a line that names them. See [TestFlight feedback](docs/builds.md#testflight-feedback).
 
 ### Fixed
 

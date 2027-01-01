@@ -236,11 +236,12 @@ struct ProposalEngine: Sendable {
     /// A new issue is first compared with the open issues that Linear's
     /// search finds for its title, and with the team's pending and rejected
     /// proposed issues, by `duplicates`. One that is the same work as an
-    /// open issue becomes an edit that adds what it says to that issue; when
-    /// it adds nothing, a relation between that issue and the one the new
-    /// one follows from, or nothing when it follows from none. One that is
-    /// the same work as a pending proposal not yet in Linear is merged into
-    /// it, and one the same as a rejected proposal is not proposed. One that
+    /// open issue becomes an edit that adds what it says, and its files, to
+    /// that issue; when it adds neither text nor files, a relation between
+    /// that issue and the one the new one follows from, or nothing when it
+    /// follows from none. One that is the same work as a pending proposal
+    /// not yet in Linear is merged into it, with its files, and one the same
+    /// as a rejected proposal is not proposed. One that
     /// may be the same work as some candidates is proposed for review, with
     /// them listed; so is each when they could not be compared.
     func screen(_ draft: ProposalDraft, existing: [Proposal], now: Date = Date()) async throws -> Screening {
@@ -300,28 +301,35 @@ struct ProposalEngine: Sendable {
 
     /// What becomes of the new issue in `draft`, the same work as `candidate`,
     /// to which it adds `added`.
+    ///
+    /// A new issue that adds no text but has files the candidate does not,
+    /// such as a repeated TestFlight report's new screenshots, adds a line
+    /// that names them, so that the files go with it.
     private func repeating(_ draft: ProposalDraft, candidate: DuplicateCandidate, added: String) async throws -> Repeat {
         guard case .createIssue(_, _, let title, _, let relatedIssueId) = draft.payload else { return .draft(draft) }
-        let section = IssueMerge.section(title: title, added: added)
         switch candidate {
         case .proposal(let earlier) where earlier.status == .rejected:
             return .screening(.skip(reason: "It is the same work as \"\(candidate.title)\", which was rejected before"))
         case .proposal(var earlier):
+            let newFiles = (draft.attachments ?? []).filter { !(earlier.attachments ?? []).contains($0) }
+            let added = added.isEmpty ? IssueMerge.filesLine(newFiles) : added
             guard !added.isEmpty,
                   case .createIssue(let teamId, let projectId, let earlierTitle, let description, let related) = earlier.payload
             else { return .screening(.skip(reason: "It is the same work as \"\(candidate.title)\", which is pending already")) }
             earlier.payload = .createIssue(
                 teamId: teamId, projectId: projectId, title: earlierTitle,
-                description: IssueMerge.appending(section, to: description), relatedIssueId: related)
+                description: IssueMerge.appending(IssueMerge.section(title: title, added: added), to: description),
+                relatedIssueId: related)
             // A repeated report's screenshots and crash log go with its text.
             earlier.attachments = ProposalAttachments.merging(draft.attachments, into: earlier.attachments)
             return .screening(.merge(earlier))
         case .issue(let match):
+            let added = added.isEmpty ? IssueMerge.filesLine(draft.attachments ?? []) : added
             if !added.isEmpty {
                 let issue = try await linear.editableIssue(id: match.id)
                 if !issue.handsOff {
                     return .draft(ProposalDraft(
-                        payload: IssueMerge.edit(issue, adding: section),
+                        payload: IssueMerge.edit(issue, adding: IssueMerge.section(title: title, added: added)),
                         target: .issue(issue.id, name: issue.identifier),
                         reason: "\(match.identifier) is the same work as the proposed issue \"\(title)\", which adds to it. \(draft.reason)",
                         source: draft.source,
