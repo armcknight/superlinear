@@ -1608,7 +1608,8 @@ actor Daemon {
     /// Starts the workspace's planning job when planning is on, none is
     /// running, the daemon's or `superlinear plan`'s, Claude sessions are
     /// not paused at the usage limit, and something changed since the last
-    /// one: the default branch moved, or issues were completed. See
+    /// one: the default branch moved, issues were completed, or proposals
+    /// expired without an answer. See
     /// `PlanningGatherer.trigger`.
     func planIfDue(_ workspace: WorkspaceConfig, now: Date) async {
         let name = workspace.name
@@ -1627,10 +1628,12 @@ actor Daemon {
         let trigger: PlanningTrigger
         let run: PlanningRun
         do {
-            guard let found = try await PlanningGatherer(workspace: workspace, linear: linear).trigger(history: history) else { return }
+            let proposals = state.proposals(workspace: name)
+            guard let found = try await PlanningGatherer(workspace: workspace, linear: linear)
+                .trigger(history: history, proposals: proposals) else { return }
             trigger = found
             run = try await PlanningJob(workspace: workspace, runner: planningRunner)
-                .prepare(history: history, trigger: trigger, linear: linear, now: now)
+                .prepare(history: history, trigger: trigger, proposals: proposals, linear: linear, now: now)
         } catch {
             if firstReport("[\(name)] planning: \(error)") {
                 log("Could not start the planning job, retrying each poll: \(error) (logged once)", workspace: name)

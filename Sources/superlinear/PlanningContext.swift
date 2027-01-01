@@ -71,6 +71,48 @@ struct PlanningProject: Codable, Sendable, Equatable {
     }
 }
 
+/// A proposal that expired because its owner did not answer in time, as a
+/// planning job is shown it.
+struct PlanningExpiredProposal: Codable, Sendable, Equatable {
+    var kind: ProposalKind
+    /// The issue it was about, as `ABC-12`, or where it would go: a team, or
+    /// the spec.
+    var target: String
+    var expiredAt: Date
+    var reason: String
+    /// Its "Source:" line.
+    var source: String
+    /// For a new issue, the proposed issue that expiry canceled.
+    var canceledIssue: String?
+    /// The change: a new issue's title and description, an edit's new text,
+    /// a relation and its other issue. Empty for a closure or a promotion.
+    var change: String
+
+    init(_ proposal: Proposal, issues: [PlanningIssue], teams: [PlanningTeam]) {
+        kind = proposal.kind
+        expiredAt = proposal.decidedAt ?? proposal.createdAt
+        reason = proposal.reason
+        source = proposal.source.line
+        func identifier(_ id: LinearIssue.ID) -> String {
+            issues.first { $0.id == id }?.identifier.rawValue ?? "\(id.rawValue) (not open)"
+        }
+        switch proposal.target {
+        case .team(let id, _): target = "team " + (teams.first { $0.id == id }?.key.rawValue ?? id.rawValue)
+        case .document: target = "the spec document"
+        case .project(let id, let name): target = "the description of the project \(name ?? id.rawValue) (ID \(id))"
+        case .issue(let id, let name): target = name ?? proposal.post?.issueIdentifier?.rawValue ?? identifier(id)
+        }
+        canceledIssue = proposal.kind == .createIssue ? proposal.post?.issueIdentifier?.rawValue : nil
+        change = switch proposal.payload {
+        case .createIssue(_, _, let title, let description, let related):
+            "Title: \(title)\n" + (related.map { "Related issue: \(identifier($0))\n" } ?? "") + "Description:\n\(description)"
+        case .editIssue(_, let new), .changeSpec(_, let new): "New text:\n\(new)"
+        case .addRelation(let related, let type): "Relation: \(type.rawValue) \(identifier(related))"
+        case .closeIssue, .promoteIssue, .postProjectUpdate: ""
+        }
+    }
+}
+
 struct PlanningTeam: Codable, Sendable, Equatable {
     var id: LinearTeam.ID
     var key: LinearTeam.Key
@@ -125,6 +167,9 @@ struct PlanningContext: Codable, Sendable, Equatable {
     var projects: [PlanningProject]
     var teams: [PlanningTeam]
     var spec: PlanningSpec?
+    /// Proposals that expired without an answer, for the job to look at
+    /// again. Nil in a context written before there were any.
+    var expiredProposals: [PlanningExpiredProposal]?
     /// Problems gathering it that did not stop the job.
     var warnings: [String] = []
 
@@ -308,21 +353,26 @@ struct PlanningGatherer: Sendable {
     /// the one it looked at, or issues were completed since it ended. Asks
     /// the remote for the head and Linear for the completions, so it is
     /// cheap enough for every poll.
-    func trigger(history: [PlanningRunRecord]) async throws -> PlanningTrigger? {
+    func trigger(history: [PlanningRunRecord], proposals: [Proposal] = []) async throws -> PlanningTrigger? {
         guard let last = PlanningHistory.last(history) else { return .firstJob }
         guard let branch = PlanningGit.defaultBranch(repoPath: repoPath) else { throw PlanningError.noDefaultBranch(repoPath) }
         if let head = PlanningGit.head(of: branch, repoPath: repoPath), head != PlanningHistory.lastHead(history) {
             return .newCommits(head)
         }
         let completed = try await linear.completedIssues(teamIds: workspace.teamIds, after: last.endedAt)
-        return completed.isEmpty ? nil : .completedIssues(completed)
+        if !completed.isEmpty { return .completedIssues(completed) }
+        let expired = PlanningHistory.expired(proposals, runs: history, anyJob: true)
+        return expired.isEmpty ? nil : .expiredProposals(expired.count)
     }
 
     /// The context of a job that follows the jobs in `history`: the commits
     /// after the last successful one's head and the issues completed since
     /// the last one ended, or, on the first job, those of the last
-    /// `PlanningHistory.firstJobLookback`.
-    func gather(history: [PlanningRunRecord], trigger: PlanningTrigger, now: Date) async throws -> PlanningContext {
+    /// `PlanningHistory.firstJobLookback`; with the proposals among
+    /// `proposals` that expired since, to look at again.
+    func gather(
+        history: [PlanningRunRecord], trigger: PlanningTrigger, proposals: [Proposal] = [], now: Date
+    ) async throws -> PlanningContext {
         let repoPath = repoPath
         guard let branch = PlanningGit.defaultBranch(repoPath: repoPath) else { throw PlanningError.noDefaultBranch(repoPath) }
         guard let worktree = PlanningGit.worktree(of: branch, repoPath: repoPath) else {
@@ -379,7 +429,11 @@ struct PlanningGatherer: Sendable {
         return PlanningContext(
             workspace: workspace.name, trigger: trigger.description, defaultBranch: branch, worktreePath: worktree,
             head: head, since: since, commits: commits, completedIssues: completed, issues: issues, projects: projects,
-            teams: teams, spec: spec, warnings: warnings
+            teams: teams, spec: spec,
+            expiredProposals: PlanningHistory.expired(proposals, runs: history).map {
+                PlanningExpiredProposal($0, issues: issues, teams: teams)
+            },
+            warnings: warnings
         )
     }
 }

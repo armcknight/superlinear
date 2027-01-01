@@ -117,6 +117,28 @@ enum PlanningPrompt {
             lines.append("\n## Spec document (\(spec.url))\n")
             lines.append(spec.content.isEmpty ? "(Empty.)" : spec.content)
         }
+
+        if let expired = context.expiredProposals, !expired.isEmpty {
+            lines.append("\n## Proposals that expired without an answer\n")
+            lines.append(
+                """
+                superlinear made these proposals earlier, and they expired because the owner did not answer in \
+                time, not because the owner rejected them. Look at each again against the code, the commits and \
+                the open issues above. Propose it again, in the format above, only when it is still right and \
+                still needed, with a reason that says it was proposed before and why it still holds; change it \
+                where the code or the issues moved on. Do not propose one whose issue is no longer open, whose \
+                work is done, or that an open issue or relation already covers. A new issue that expired was \
+                canceled in Linear: propose it as a new `createIssue`.
+                """)
+            for proposal in expired {
+                lines.append("")
+                lines.append("### \(proposal.kind.rawValue) → \(proposal.target) (expired \(ISO8601DateFormatter().string(from: proposal.expiredAt)))\n")
+                lines.append("Reason: \(proposal.reason)")
+                lines.append(proposal.source)
+                if let canceled = proposal.canceledIssue { lines.append("Canceled issue: \(canceled)") }
+                if !proposal.change.isEmpty { lines.append("\n" + proposal.change) }
+            }
+        }
         return lines.joined(separator: "\n") + "\n"
     }
 
