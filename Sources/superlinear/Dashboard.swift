@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 /// What the web dashboard shows: the daemon, the pauses, and a pipeline for
@@ -288,12 +289,15 @@ enum DashboardCommand {
             return 1
         }
         let issues = DashboardIssues()
-        let server = DashboardServer(port: port) {
+        let settings = DashboardSettings(path: configPath ?? Config.defaultPath, key: DashboardSettings.makeKey())
+        let server = DashboardServer(port: port, settings: settings) {
             try await current(configPath: configPath, issues: issues).encoded()
         }
         do {
             try await server.run {
-                let url = "http://127.0.0.1:\(port)/"
+                // A browser does not send the part after the #, which lets the
+                // page read and change the settings.
+                let url = "http://127.0.0.1:\(port)/#key=\(settings.key)"
                 print("[superlinear] Dashboard at \(url) (Control-C to stop)")
                 if open { openInBrowser(url) }
             }
@@ -304,14 +308,12 @@ enum DashboardCommand {
         return 1
     }
 
+    /// Not with `/usr/bin/open`, whose arguments, and so the settings' key,
+    /// other users of the Mac can list.
     private static func openInBrowser(_ url: String) {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-        process.arguments = [url]
-        do {
-            try process.run()
-        } catch {
-            print("[superlinear] Could not open the browser: \(error.localizedDescription)")
+        guard let url = URL(string: url), NSWorkspace.shared.open(url) else {
+            print("[superlinear] Could not open the browser")
+            return
         }
     }
 }

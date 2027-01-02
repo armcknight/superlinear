@@ -1,6 +1,6 @@
 # Configuration
 
-The config is `~/.config/superlinear/config.json`. `make config` creates it from the included example and opens it in your editor. It holds your Linear API keys, so it is never tracked in git. `--config <path>` on any command reads another file.
+The config is `~/.config/superlinear/config.json`. `make config` creates it from the included example and opens it in your editor. It holds your Linear API keys, so it is never tracked in git. `--config <path>` on any command reads another file. You can also read and change it in the browser: see the dashboard's [settings](operations.md#dashboard-settings).
 
 This is a config with every key set, each to its default where it has one:
 

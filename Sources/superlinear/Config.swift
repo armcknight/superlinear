@@ -12,6 +12,7 @@ enum IssueSelection: String, Codable, Sendable {
 struct WorkspaceConfig: Decodable, Sendable {
     static let defaultReadyStates: [LinearStateType] = [.unstarted]
     static let defaultHumanLabels = ["Needs human", "Spike"]
+    static let defaultPollIntervalSeconds = 60
     static let defaultProposalExpiryDays = 7
     static let defaultMaxStackDepth: StackBase.Depth = 3
 
@@ -54,8 +55,9 @@ struct WorkspaceConfig: Decodable, Sendable {
         }
     }
 
-    enum CodingKeys: String, CodingKey {
-        case name, apiKey, repoPath, teamIds, pollIntervalSeconds, selection, readyStates, humanLabels, githubIssues
+    /// In the order the documentation lists them.
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case name, apiKey, repoPath, teamIds, pollIntervalSeconds, githubIssues, selection, readyStates, humanLabels
         case autonomy, proposalExpiryDays, planning, stacking, maxStackDepth
     }
 
@@ -65,7 +67,8 @@ struct WorkspaceConfig: Decodable, Sendable {
         apiKey = try container.decode(String.self, forKey: .apiKey)
         repoPath = try container.decode(String.self, forKey: .repoPath)
         teamIds = try container.decodeIfPresent([LinearTeam.ID].self, forKey: .teamIds) ?? []
-        pollIntervalSeconds = try container.decodeIfPresent(Int.self, forKey: .pollIntervalSeconds) ?? 60
+        pollIntervalSeconds = try container.decodeIfPresent(Int.self, forKey: .pollIntervalSeconds)
+            ?? Self.defaultPollIntervalSeconds
         selection = try container.decodeIfPresent(IssueSelection.self, forKey: .selection) ?? .new
         // A state type Linear has not got, such as a typo, would make no
         // issue ready, rather than failing as other config errors do.
@@ -134,7 +137,7 @@ struct PlanningConfig: Decodable, Sendable, Equatable {
         self.specDocumentURL = specDocumentURL
     }
 
-    enum CodingKeys: String, CodingKey {
+    enum CodingKeys: String, CodingKey, CaseIterable {
         case enabled, specDocumentURL
     }
 

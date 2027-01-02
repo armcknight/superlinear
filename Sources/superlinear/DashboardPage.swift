@@ -2,14 +2,8 @@
 /// alone. The page puts every value from the data in the document as text,
 /// never as HTML: issue titles come from whoever can file an issue.
 enum DashboardPage {
-    static let html = #"""
-        <!doctype html>
-        <html lang="en">
-        <head>
-        <meta charset="utf-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1">
-        <title>superlinear</title>
-        <style>
+    /// The style that the dashboard and the settings page share.
+    static let baseStyle = """
         :root {
           color-scheme: light dark;
           --plane: light-dark(#f9f9f9, #0b0b0b);
@@ -30,13 +24,36 @@ enum DashboardPage {
         header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 24px; margin-bottom: 16px; }
         h1 { font-size: 20px; margin: 0; }
         h2 { font-size: 16px; margin: 0; }
-        h3 { font-size: 13px; font-weight: 600; margin: 0 0 8px; display: flex; justify-content: space-between; }
-        h3 .count, .meta { color: var(--ink-2); font-weight: 400; }
-        .meta { font-size: 13px; }
-        header label { margin-left: auto; }
+        .meta { font-size: 13px; color: var(--ink-2); font-weight: 400; }
         .notice { background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--warning);
           border-radius: 4px; padding: 8px 12px; margin: 0 0 8px; }
         .notice.error { border-left-color: var(--critical); }
+        button { font: inherit; font-size: 13px; color: var(--ink); background: none; border: 1px solid var(--line);
+          border-radius: 4px; padding: 4px 8px; cursor: pointer; }
+        """
+
+    /// Keeps the settings' key from the address the command printed, and
+    /// takes it out of the address bar. A new key replaces an old one, which
+    /// is of no use once its command ends.
+    static let keyScript = """
+        if (location.hash.startsWith("#key=")) {
+          localStorage.setItem("settingsKey", location.hash.slice(5));
+          history.replaceState(null, "", location.pathname);
+        }
+        """
+
+    static let html = #"""
+        <!doctype html>
+        <html lang="en">
+        <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>superlinear</title>
+        <style>
+        \#(baseStyle)
+        h3 { font-size: 13px; font-weight: 600; margin: 0 0 8px; display: flex; justify-content: space-between; }
+        h3 .count { color: var(--ink-2); font-weight: 400; }
+        header label { margin-left: auto; }
         .pipeline { margin: 24px 0; }
         .pipeline > .heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; margin-bottom: 8px; }
         .stages { display: grid; grid-template-columns: repeat(4, minmax(200px, 1fr) 24px) minmax(200px, 1fr); overflow-x: auto;
@@ -63,8 +80,7 @@ enum DashboardPage {
         .card .status.warning::before { content: "▲"; color: var(--warning); }
         .card .status.good::before { content: "✓"; color: var(--good); }
         .card .small { font-size: 12px; color: var(--ink-2); }
-        button { font: inherit; font-size: 13px; color: var(--ink); background: none; border: 1px solid var(--line);
-          border-radius: 4px; padding: 4px 8px; margin-top: 8px; cursor: pointer; }
+        button { margin-top: 8px; }
         h2 .toggle { display: flex; align-items: center; gap: 6px; margin: 0; padding: 0; border: 0; font: inherit; text-align: left; }
         .toggle .icon { color: var(--ink-2); }
         .toggle:hover .icon { color: var(--ink); }
@@ -111,6 +127,7 @@ enum DashboardPage {
           <span id="agents"></span>
           <span id="daemon" class="meta"></span>
           <label class="meta"><input type="checkbox" id="hide-idle"> Hide idle workspaces</label>
+          <a href="/settings">Settings</a>
         </header>
         <div id="error" role="alert"></div>
         <div id="notices"></div>
@@ -122,6 +139,7 @@ enum DashboardPage {
         <div id="tip" aria-hidden="true" hidden></div>
         <script>
         "use strict";
+        \#(keyScript)
         const STAGES = [["waiting", "Waiting"], ["queued", "Queued"], ["running", "Agent running"],
           ["merging", "Awaiting merge"], ["done", "Done in the last 24 hours"]];
         // The paths of the icons, each drawn in a 16 by 16 square.
