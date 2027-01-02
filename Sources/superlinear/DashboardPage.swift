@@ -141,7 +141,9 @@ enum DashboardPage {
         "use strict";
         \#(keyScript)
         const STAGES = [["waiting", "Waiting"], ["queued", "Queued"], ["running", "Agent running"],
-          ["merging", "Awaiting merge"], ["done", "Done in the last 24 hours"]];
+          ["merging", "Awaiting merge"], ["done", "Done"]];
+        const stageName = (pipeline, key) => key === "done"
+          ? (pipeline.release ? `Done since ${pipeline.release}` : "Done, no release found") : STAGES.find(([stage]) => stage === key)[1];
         // The paths of the icons, each drawn in a 16 by 16 square.
         const ICONS = {
           newIssues: "M8 2v12M2 8h12M4 4l8 8M12 4l-8 8",
@@ -275,17 +277,17 @@ enum DashboardPage {
             el("li", "", icon(item.kind), el("span", "", item.label), el("div", "small", item.detail))))];
         }
         // The stages on both sides of a gate, such as "Waiting → Queued".
-        function gateName(stage, arrow) {
+        function gateName(pipeline, stage, arrow) {
           const index = STAGES.findIndex(([key]) => key === stage);
-          return `${STAGES[index - 1][1]} ${arrow} ${STAGES[index][1]}`;
+          return `${STAGES[index - 1][1]} ${arrow} ${stageName(pipeline, stage)}`;
         }
         function mapAutomations(pipeline, stage) {
           const items = automations(pipeline, stage);
           if (!items.length) return null;
           const target = stage ? gateKey(pipeline, stage) : headingKey(pipeline);
           return mapButton(el("button", "automations", ...icons(items)), `automations ${target}`, target,
-            `${pipeline.name} automation${stage ? `, ${gateName(stage, "to")}` : ""}: ${items.map(item => item.label).join(", ")}`,
-            () => automationDetails(`${pipeline.name} · ${stage ? gateName(stage, "→") : "Automation"}`, items),
+            `${pipeline.name} automation${stage ? `, ${gateName(pipeline, stage, "to")}` : ""}: ${items.map(item => item.label).join(", ")}`,
+            () => automationDetails(`${pipeline.name} · ${stage ? gateName(pipeline, stage, "→") : "Automation"}`, items),
             () => { if (stage) showStages(pipeline); });
         }
         // Between two stages of a pipeline. Empty when nothing there is automatic.
@@ -293,8 +295,8 @@ enum DashboardPage {
           const items = automations(pipeline, stage);
           if (!items.length) return el("div");
           const node = withTip(el("div", "gate", ...icons(items)), gateKey(pipeline, stage),
-            `Automation, ${gateName(stage, "to")}: ${items.map(item => `${item.label}: ${item.detail}`).join("; ")}`,
-            () => automationDetails(gateName(stage, "→"), items));
+            `Automation, ${gateName(pipeline, stage, "to")}: ${items.map(item => `${item.label}: ${item.detail}`).join("; ")}`,
+            () => automationDetails(gateName(pipeline, stage, "→"), items));
           node.tabIndex = 0; node.setAttribute("role", "img");
           return node;
         }
@@ -310,10 +312,11 @@ enum DashboardPage {
           return list;
         }
         function track(pipeline) {
-          const parts = STAGES.map(([key, name]) => {
+          const parts = STAGES.map(([key]) => {
+            const name = stageName(pipeline, key);
             const cards = pipeline.cards.filter(item => item.stage === key);
             const dots = cards.map((item, index) => dot(cardKey(pipeline, item), item.tone,
-              [item.identifier, item.title, name, item.status === name ? null : item.status, item.detail].filter(Boolean).join(", "),
+              [item.identifier, item.title, name, name.startsWith(item.status) ? null : item.status, item.detail].filter(Boolean).join(", "),
               () => [el("div", "small meta", `${pipeline.name} · ${name}`), el("ul", "", card(item))],
               () => {
                 showStages(pipeline);
@@ -330,12 +333,12 @@ enum DashboardPage {
             el("div", "track", ...parts.flatMap((dots, index) => index
               ? [el("span", "gap"), mapAutomations(pipeline, STAGES[index][0]), ...dots].filter(Boolean) : dots)));
         }
-        function stage(pipeline, key, name) {
+        function stage(pipeline, key) {
           const cards = pipeline.cards.filter(item => item.stage === key);
           const id = JSON.stringify([pipeline.name, key]);
           const all = expanded.has(id);
           const node = el("section", key === "running" && cards.length ? "stage busy" : "stage",
-            el("h3", "", name, el("span", "count", String(cards.length))));
+            el("h3", "", stageName(pipeline, key), el("span", "count", String(cards.length))));
           if (cards.length) node.append(el("ul", "", ...(all ? cards : cards.slice(0, LIMIT)).map(item => pipelineCard(pipeline, item))));
           if (cards.length > LIMIT) {
             const button = el("button", "", all ? "Show fewer" : `Show ${cards.length - LIMIT} more`);
@@ -358,8 +361,8 @@ enum DashboardPage {
             pipeline.lastPollAt ? el("span", "meta", time(pipeline.lastPollAt, "Last polled ", " ago"))
               : el("span", "meta", "Not polled yet"));
           heading.dataset.key = headingKey(pipeline); heading.tabIndex = -1;
-          const stages = open ? el("div", "stages", ...STAGES.flatMap(([key, name], index) => index
-            ? [gate(pipeline, key), stage(pipeline, key, name)] : [stage(pipeline, key, name)])) : null;
+          const stages = open ? el("div", "stages", ...STAGES.flatMap(([key], index) => index
+            ? [gate(pipeline, key), stage(pipeline, key)] : [stage(pipeline, key)])) : null;
           if (stages) stages.dataset.name = pipeline.name;
           return el("section", pipeline.cards.length ? "pipeline" : "pipeline idle", heading,
             pipeline.pollError ? el("p", "notice error", `The last poll failed: ${pipeline.pollError}`) : null, stages);

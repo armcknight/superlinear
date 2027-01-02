@@ -41,7 +41,7 @@ struct ActivityEvent: Codable, Sendable, Equatable {
     /// A pull request URL, an exit status, or why the daemon gave up.
     var detail: String?
 
-    /// How long events stay in the state file.
+    /// How long events stay in the state file. Those of completed issues stay.
     static let retention: TimeInterval = 30 * 24 * 60 * 60
 
     /// The line `superlinear status` prints for it.

@@ -9,7 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `superlinear dashboard` serves a local web page that shows the agents running now, with a pipeline for each workspace: waiting, queued, agent running, awaiting merge, done.
+- `superlinear dashboard` serves a local web page that shows the agents running now, with a pipeline for each workspace: waiting, queued, agent running, awaiting merge, done since the last release.
+- The dashboard's last stage lists everything completed since the repository's newest version tag, so you can see what waits for a release; the state file now keeps completed issues for good for this.
 - The dashboard has a map at the top with a line of dots for each workspace, one per issue: point at a dot for the issue's details, and click it to go to its card.
 - The dashboard shows icons for what each workspace does without you, on the map and in the pipelines: between two stages for what moves issues to the next one, and next to the workspace's name for the rest.
 - Click a workspace's name on the dashboard to collapse its pipeline to the heading, and again to show it; the browser remembers the choice.

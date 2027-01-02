@@ -129,6 +129,7 @@ Rules:
 | [`operations.md#dashboard`](operations.md#dashboard) | `superlinear dashboard`: the web page with a pipeline per workspace. |
 | [`operations.md#dashboard-map`](operations.md#dashboard-map) | The dashboard's map: a dot for each issue, by workspace. |
 | [`operations.md#dashboard-automation`](operations.md#dashboard-automation) | The dashboard's icons for what each workspace does without you. |
+| [`operations.md#dashboard-release`](operations.md#dashboard-release) | What the dashboard counts as released, and as waiting for a release. |
 | [`operations.md#dashboard-collapse`](operations.md#dashboard-collapse) | Collapsing a workspace's pipeline on the dashboard. |
 | [`operations.md#dashboard-settings`](operations.md#dashboard-settings) | The dashboard's page that shows and edits the config. |
 | [`operations.md#dashboard-access`](operations.md#dashboard-access) | Who can read the dashboard and change its settings. |
