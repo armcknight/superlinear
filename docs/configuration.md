@@ -125,7 +125,7 @@ Edits take effect on their own. The daemon reads the file every five seconds. Wh
 | Path | Contents |
 | --- | --- |
 | `~/.config/superlinear/config.json` | The config, with the API keys. |
-| `~/.local/share/superlinear/state.json` | For each workspace: the last poll, processed issues, runs in flight, issues awaiting their pull request's merge (with the pull request each is stacked on), blocked and human-labeled issues, proposals and where they wait in Linear, the comments answered, 30 days of what the daemon did, the last 30 planning jobs, and the TestFlight items read. |
+| `~/.local/share/superlinear/state.json` | For each workspace: the last poll, processed issues, runs in flight, issues awaiting their pull request's merge (with the pull request each is stacked on), blocked and human-labeled issues, proposals and where they wait in Linear, the comments answered, 30 days of what the daemon did, every issue it completed, the last 30 planning jobs, and the TestFlight items read. |
 | `~/.local/share/superlinear/planning.json` | The jobs that `superlinear plan` ran and the proposals they made, for the daemon to take in. |
 | `~/.local/share/superlinear/roadmap.json` | The latest [roadmap](planning.md#roadmap) of each set of workspaces, and the roadmap sessions running now. |
 | `~/.local/share/superlinear/audit/<workspace>.jsonl` | Each change superlinear made in Linear, with its proposal and Linear's response. |

@@ -276,12 +276,13 @@ struct StatusReviewTests {
         #expect(ActivityEvent.finished(run, status: 0, time: now) == ActivityEvent(time: now, kind: .reviewAddressed, identifier: "SPL-1", detail: "u"))
     }
 
-    @Test("Activity older than 30 days is dropped")
+    @Test("Activity older than 30 days is dropped, but for completed issues")
     func activityRetention() {
         var state = State()
         state.recordActivity(ActivityEvent(time: now.addingTimeInterval(-31 * 24 * 60 * 60), kind: .agentStarted, identifier: "SPL-1"), workspace: "w")
+        state.recordActivity(ActivityEvent(time: now.addingTimeInterval(-90 * 24 * 60 * 60), kind: .issueCompleted, identifier: "SPL-3"), workspace: "w")
         state.recordActivity(ActivityEvent(time: now, kind: .agentStarted, identifier: "SPL-2"), workspace: "w")
-        #expect(state.workspaces["w"]?.activity.map(\.identifier) == ["SPL-2"])
+        #expect(state.workspaces["w"]?.activity.map(\.identifier) == ["SPL-3", "SPL-2"])
     }
 
     @Test("Queued runs start oldest first; the Todo order in Linear is the only queue order")

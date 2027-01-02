@@ -510,11 +510,12 @@ struct State: Codable, Sendable {
     }
 
     /// Records something the daemon did on its own, and drops events older
-    /// than `ActivityEvent.retention`.
+    /// than `ActivityEvent.retention`, but for completed issues: the
+    /// dashboard lists those since the last release, however long ago.
     mutating func recordActivity(_ event: ActivityEvent, workspace: String) {
         var activity = workspaces[workspace, default: WorkspaceState()].activity
         activity.append(event)
-        activity.removeAll { $0.time < event.time.addingTimeInterval(-ActivityEvent.retention) }
+        activity.removeAll { $0.kind != .issueCompleted && $0.time < event.time.addingTimeInterval(-ActivityEvent.retention) }
         workspaces[workspace, default: WorkspaceState()].activity = activity
     }
 

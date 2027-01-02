@@ -1,8 +1,8 @@
 import Foundation
 
 /// What the web dashboard shows: the daemon, the pauses, and a pipeline for
-/// each configured workspace. It comes from the state file, so a page that
-/// refreshes every few seconds costs no GitHub or Linear request.
+/// each configured workspace. It comes from the state file and the clones' tags,
+/// so a page that refreshes every few seconds costs no GitHub or Linear request.
 struct Dashboard: Codable, Sendable, Equatable {
     struct Daemon: Codable, Sendable, Equatable {
         var running: Bool
@@ -21,7 +21,7 @@ struct Dashboard: Codable, Sendable, Equatable {
         case running
         /// Its agent ended, and its pull request awaits its merge.
         case merging
-        /// Completed in the last `doneWindow`.
+        /// Completed, and not in a released version yet.
         case done
     }
 
@@ -48,6 +48,8 @@ struct Dashboard: Codable, Sendable, Equatable {
         var name: String
         /// What the workspace does without the owner.
         var automations: [DashboardAutomation] = []
+        /// The tag of the repository's newest version, if it has one.
+        var release: String? = nil
         var cards: [Card]
         /// When the planning job that runs now started.
         var planningSince: Date? = nil
@@ -62,9 +64,6 @@ struct Dashboard: Codable, Sendable, Equatable {
     var notices: [String]
     var pipelines: [Pipeline]
 
-    /// How long a completed issue stays in the last column.
-    static let doneWindow: TimeInterval = 24 * 60 * 60
-
     /// An issue's title and address, from Linear or GitHub: the state file
     /// has neither for most issues.
     struct IssueInfo: Sendable, Equatable {
@@ -75,7 +74,7 @@ struct Dashboard: Codable, Sendable, Equatable {
     static func build(
         state: State, workspaces: [String], maxConcurrentAgents: Int, daemon: Daemon,
         issues: [String: [LinearIssue.Identifier: IssueInfo]] = [:],
-        automations: [String: [DashboardAutomation]] = [:], now: Date,
+        automations: [String: [DashboardAutomation]] = [:], releases: [String: DashboardRelease] = [:], now: Date,
         isRunning: (Int32?, Date?) -> Bool = { AgentRunner.isRunning(pid: $0, startedAt: $1) }
     ) -> Dashboard {
         Dashboard(
@@ -85,8 +84,8 @@ struct Dashboard: Codable, Sendable, Equatable {
                 let workspace = state.workspaces[name] ?? WorkspaceState()
                 let planning = workspace.planningRun.flatMap { isRunning($0.pid, $0.processStartedAt) ? $0.startedAt : nil }
                 return Pipeline(
-                    name: name, automations: automations[name] ?? [],
-                    cards: cards(workspace, issues: issues[name] ?? [:], now: now, isRunning: isRunning),
+                    name: name, automations: automations[name] ?? [], release: releases[name]?.version,
+                    cards: cards(workspace, issues: issues[name] ?? [:], release: releases[name], isRunning: isRunning),
                     planningSince: planning, lastPollAt: workspace.poll?.endedAt, pollError: workspace.poll?.error
                 )
             }
@@ -94,9 +93,11 @@ struct Dashboard: Codable, Sendable, Equatable {
     }
 
     /// The workspace's cards, by stage. Each issue has one card, in the
-    /// stage its latest record puts it in.
+    /// stage its latest record puts it in. With no `release`, every
+    /// completed issue still waits for one.
     static func cards(
-        _ state: WorkspaceState, issues: [LinearIssue.Identifier: IssueInfo], now: Date, isRunning: (Int32?, Date?) -> Bool
+        _ state: WorkspaceState, issues: [LinearIssue.Identifier: IssueInfo], release: DashboardRelease?,
+        isRunning: (Int32?, Date?) -> Bool
     ) -> [Card] {
         // In the order the daemon starts them: those the usage limit stopped
         // first, then the oldest.
@@ -127,7 +128,7 @@ struct Dashboard: Codable, Sendable, Equatable {
                 detail: "By " + issue.blockers.map(\.rawValue).joined(separator: ", "))
         }
         cards += state.activity.reversed()
-            .filter { $0.kind == .issueCompleted && $0.time >= now.addingTimeInterval(-doneWindow) }
+            .filter { $0.kind == .issueCompleted && release?.awaits($0) ?? true }
             .map { Card(identifier: $0.identifier, stage: .done, status: "Done", tone: .good, since: $0.time, pullRequestURL: $0.detail) }
 
         var seen: Set<LinearIssue.Identifier> = []
@@ -259,7 +260,7 @@ enum DashboardCommand {
 
     /// The dashboard now. The config is read each time, so an edit shows
     /// without a restart of the command.
-    static func current(configPath: String?, issues: DashboardIssues) async throws -> Dashboard {
+    static func current(configPath: String?, issues: DashboardIssues, releases: DashboardReleases) async throws -> Dashboard {
         let config = try Config.load(from: configPath)
         let status = DaemonStatus.read()
         let dashboard = Dashboard.build(
@@ -271,6 +272,7 @@ enum DashboardCommand {
             issues: await issues.known,
             automations: Dictionary(
                 config.workspaces.map { ($0.name, DashboardAutomation.list(for: $0)) }, uniquingKeysWith: { first, _ in first }),
+            releases: await releases.current(config.workspaces),
             now: Date()
         )
         for (workspace, pipeline) in zip(config.workspaces, dashboard.pipelines) where !pipeline.cards.isEmpty {
@@ -288,8 +290,9 @@ enum DashboardCommand {
             return 1
         }
         let issues = DashboardIssues()
+        let releases = DashboardReleases()
         let server = DashboardServer(port: port) {
-            try await current(configPath: configPath, issues: issues).encoded()
+            try await current(configPath: configPath, issues: issues, releases: releases).encoded()
         }
         do {
             try await server.run {
