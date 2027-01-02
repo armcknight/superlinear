@@ -67,7 +67,7 @@ Subcommands:
               prints it as JSON.
   dashboard   Serve a web page, on this Mac only, that shows each
               workspace's issues as a pipeline: waiting, queued, agent
-              running, awaiting merge, done in the last 24 hours. It
+              running, awaiting merge, done since the last release. It
               refreshes itself. --port sets the port (default 7337);
               --open opens the page in the browser.
   resume      End the pause of Claude sessions that the Claude usage limit

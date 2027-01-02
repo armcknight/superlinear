@@ -12,8 +12,10 @@ struct DashboardTests {
             processStartedAt: pid.map { _ in now.addingTimeInterval(-60) }, queuedAt: now.addingTimeInterval(queued))
     }
 
-    private func cards(_ state: WorkspaceState, issues: [LinearIssue.Identifier: Dashboard.IssueInfo] = [:]) -> [Dashboard.Card] {
-        Dashboard.cards(state, issues: issues, now: now) { pid, _ in pid == 1 }
+    private func cards(
+        _ state: WorkspaceState, issues: [LinearIssue.Identifier: Dashboard.IssueInfo] = [:], release: DashboardRelease? = nil
+    ) -> [Dashboard.Card] {
+        Dashboard.cards(state, issues: issues, release: release) { pid, _ in pid == 1 }
     }
 
     private func pending(_ id: String, stack: StackBase? = nil) -> PendingMerge {
@@ -69,19 +71,96 @@ struct DashboardTests {
         #expect(cards[1].detail == "Stacked on SL-9, #9")
     }
 
-    @Test("Completed issues show for a day, unless an agent is back on them")
+    private func completed(_ id: String, hoursAgo: Double, pullRequest: Int? = nil) -> ActivityEvent {
+        ActivityEvent(
+            time: now.addingTimeInterval(-hoursAgo * 3600), kind: .issueCompleted, identifier: .init(rawValue: id),
+            detail: pullRequest.map { "https://github.com/o/r/pull/\($0)" })
+    }
+
+    @Test("Completed issues show until a version has them, unless an agent is back on them")
     func done() {
         var state = WorkspaceState()
-        let event = { (id: LinearIssue.Identifier, kind: ActivityEvent.Kind, hours: Double) in
-            ActivityEvent(time: self.now.addingTimeInterval(-hours * 3600), kind: kind, identifier: id, detail: nil)
-        }
         state.activity = [
-            event("SL-1", .issueCompleted, 25), event("SL-2", .issueCompleted, 2),
-            event("SL-3", .agentFinished, 1), event("SL-4", .issueCompleted, 1), event("SL-5", .issueCompleted, 1),
+            completed("SL-1", hoursAgo: 900), completed("SL-2", hoursAgo: 50, pullRequest: 2), completed("SL-3", hoursAgo: 47, pullRequest: 3),
+            completed("SL-4", hoursAgo: 46, pullRequest: 4), completed("SL-5", hoursAgo: 1),
+            ActivityEvent(time: now, kind: .agentFinished, identifier: "SL-6", detail: nil), completed("SL-7", hoursAgo: 1),
         ]
-        state.inFlight["SL-5"] = run("SL-5", pid: 1)
-        #expect(cards(state).filter { $0.stage == .done }.map(\.identifier) == ["SL-4", "SL-2"])
-        #expect(cards(state).filter { $0.identifier == "SL-5" }.map(\.stage) == [.running])
+        state.inFlight["SL-7"] = run("SL-7", pid: 1)
+        // SL-2 merged to the default branch before the tag of another branch,
+        // and SL-3 was recorded as done only after the tag that has it.
+        let release = DashboardRelease(version: "1.0.0", date: now.addingTimeInterval(-48 * 3600), released: [3], unreleased: [2])
+        func done(_ release: DashboardRelease?) -> [LinearIssue.Identifier] {
+            cards(state, release: release).filter { $0.stage == .done }.map(\.identifier)
+        }
+        #expect(done(release) == ["SL-5", "SL-4", "SL-2"])
+        #expect(done(nil) == ["SL-5", "SL-4", "SL-3", "SL-2", "SL-1"])
+        #expect(cards(state).filter { $0.identifier == "SL-7" }.map(\.stage) == [.running])
+    }
+
+    @Test("Version tags, and not those that move with each release", arguments: [
+        ("1.2.0", true), ("v1.2.0", true), ("1.0.0-RC11+44", true), ("PippinCore-2.2.0", true), ("1.2", true),
+        ("v4", false), ("4", false), ("nightly", false), ("before-rewrite-2", false),
+    ])
+    func versionTags(tag: String, isVersion: Bool) {
+        #expect(DashboardRelease.isVersion(tag) == isVersion)
+    }
+
+    @Test("A merge's subject names its pull request, and not those its title mentions")
+    func mergeSubjects() {
+        let subjects = """
+            feat: a (#12)
+            Revert "feat: a (#12)" (#13)
+            Merge pull request #14 from o/b
+            fix #15 in (#16) again
+            """
+        #expect(DashboardRelease.pullRequests(subjects: subjects) == [12, 13, 14])
+    }
+
+    @Test("A release made elsewhere is fetched, with what merged before and since")
+    func releaseFromGit() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "superlinear-release-\(UUID().uuidString)").path
+        try FileManager.default.createDirectory(atPath: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: root) }
+        let (origin, clone) = ("\(root)/origin", "\(root)/clone")
+        func git(_ arguments: String..., in path: String) throws {
+            try #require(Git.run(["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"] + arguments, in: path) != nil)
+        }
+        func commit(_ subject: String) throws { try git("commit", "-q", "--allow-empty", "-m", subject, in: origin) }
+        try git("init", "-q", "-b", "main", origin, in: root)
+        try commit("one (#1)")
+        try git("clone", "-q", origin, clone, in: root)
+        #expect(DashboardRelease.read(repoPath: clone) == nil)
+
+        try git("-c", "tag.gpgsign=false", "tag", "1.0.0", in: origin)
+        try commit("two (#2)")
+        try git("-c", "tag.gpgsign=false", "tag", "v2", in: origin)
+        DashboardRelease.fetch(repoPath: clone)
+        let release = try #require(DashboardRelease.read(repoPath: clone))
+        #expect(release.version == "1.0.0")
+        #expect(release.released == [1])
+        #expect(release.unreleased == [2])
+    }
+
+    @Test("A clone is read again after 30 seconds, and fetched every five minutes")
+    func releaseCache() async throws {
+        let (reads, countRead) = AsyncStream<String>.makeStream()
+        let (fetches, countFetch) = AsyncStream<String>.makeStream()
+        let release = DashboardRelease(version: "1.0.0", date: now)
+        let releases = DashboardReleases(
+            read: { countRead.yield($0); return $0 == "/a" ? release : nil }, fetch: { countFetch.yield($0) })
+        let json = #"{"workspaces":[{"name":"a","apiKey":"k","repoPath":"/a"},{"name":"b","apiKey":"k","repoPath":"/b"}]}"#
+        let workspaces = try Config.decoded(from: Data(json.utf8)).workspaces
+        for seconds in [0.0, 5, 31, 301] {
+            #expect(await releases.current(workspaces, now: now.addingTimeInterval(seconds)) == ["a": release])
+        }
+        countRead.finish()
+        #expect(await reads.reduce(into: 0) { count, _ in count += 1 } == 6)
+        var fetched: [String] = []
+        for await path in fetches {
+            fetched.append(path)
+            if fetched.count == 4 { break }
+        }
+        #expect(fetched.sorted() == ["/a", "/a", "/b", "/b"])
     }
 
     @Test("Every configured workspace has a pipeline, in config order when none is more automated, and the planning job shows only while it runs")
@@ -154,14 +233,16 @@ struct DashboardTests {
         #expect(!String(decoding: try JSONEncoder().encode(planning), as: UTF8.self).contains("stage"))
     }
 
-    @Test("A pipeline has its own workspace's automations")
+    @Test("A pipeline has its own workspace's automations and release")
     func pipelineAutomations() throws {
         let on = try automations()
         let dashboard = Dashboard.build(
             state: State(), workspaces: ["a", "b"], maxConcurrentAgents: 3, daemon: .init(running: false),
-            automations: ["b": on], now: now)
+            automations: ["b": on], releases: ["b": DashboardRelease(version: "1.0.0", date: now)], now: now)
         #expect(dashboard.pipelines.first { $0.name == "a" }?.automations == [])
         #expect(dashboard.pipelines.first { $0.name == "b" }?.automations == on)
+        #expect(dashboard.pipelines.map(\.name) == ["b", "a"])
+        #expect(dashboard.pipelines.map(\.release) == ["1.0.0", nil])
     }
 
     @Test("The most automated workspaces come first, and those with as many automations stay in config order")
