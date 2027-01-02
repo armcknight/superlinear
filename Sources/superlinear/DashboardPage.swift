@@ -65,6 +65,10 @@ enum DashboardPage {
         .card .small { font-size: 12px; color: var(--ink-2); }
         button { font: inherit; font-size: 13px; color: var(--ink); background: none; border: 1px solid var(--line);
           border-radius: 4px; padding: 4px 8px; margin-top: 8px; cursor: pointer; }
+        h2 .toggle { display: flex; align-items: center; gap: 6px; margin: 0; padding: 0; border: 0; font: inherit; text-align: left; }
+        .toggle .icon { color: var(--ink-2); }
+        .toggle:hover .icon { color: var(--ink); }
+        .toggle[aria-expanded="true"] .icon { transform: rotate(90deg); }
         #map { display: flex; flex-wrap: wrap; gap: 12px 28px; margin: 16px 0 24px; }
         #map h2 { font-size: 13px; }
         #map .name { display: flex; align-items: center; gap: 8px; }
@@ -133,11 +137,14 @@ enum DashboardPage {
           planning: "M2.5 3.5h11v10h-11zM2.5 6.5h11M5.5 2v3M10.5 2v3",
           createIssues: "M3 3h10v10H3zM8 5.5v5M5.5 8h5",
           promoteIssues: "M8 13V3M4 7l4-4 4 4",
+          toggle: "M6 3.5l4.5 4.5L6 12.5",
           otherChanges: "M3 13l.5-3L11 2.5l2.5 2.5L6 12.5z",
         };
         const LIMIT = 3, REFRESH = 5000;
         const byId = id => document.getElementById(id);
         const expanded = new Set();
+        // The names of the workspaces whose pipelines show only their headings.
+        const collapsed = new Set(JSON.parse(localStorage.getItem("collapsedWorkspaces") ?? "[]"));
         let latest = null, shown = "", tipKey = null;
 
         function el(tag, className, ...children) {
@@ -200,6 +207,13 @@ enum DashboardPage {
           node.dataset.key = cardKey(pipeline, item); node.tabIndex = -1;
           return node;
         }
+        function setCollapsed(pipeline, value) {
+          value ? collapsed.add(pipeline.name) : collapsed.delete(pipeline.name);
+          localStorage.setItem("collapsedWorkspaces", JSON.stringify([...collapsed]));
+          render();
+        }
+        // Before the map goes to a part of the pipeline that is not there while it is collapsed.
+        function showStages(pipeline) { if (collapsed.has(pipeline.name)) setCollapsed(pipeline, false); }
         function hideTip() { tipKey = null; byId("tip").hidden = true; }
         // Shows what `details` makes while `node` is pointed at or focused.
         function withTip(node, key, label, details) {
@@ -255,7 +269,8 @@ enum DashboardPage {
           const target = stage ? gateKey(pipeline, stage) : headingKey(pipeline);
           return mapButton(el("button", "automations", ...icons(items)), `automations ${target}`, target,
             `${pipeline.name} automation${stage ? `, ${gateName(pipeline, stage, "to")}` : ""}: ${items.map(item => item.label).join(", ")}`,
-            () => automationDetails(`${pipeline.name} · ${stage ? gateName(pipeline, stage, "→") : "Automation"}`, items), () => {});
+            () => automationDetails(`${pipeline.name} · ${stage ? gateName(pipeline, stage, "→") : "Automation"}`, items),
+            () => { if (stage) showStages(pipeline); });
         }
         // Between two stages of a pipeline. Empty when nothing there is automatic.
         function gate(pipeline, stage) {
@@ -286,6 +301,7 @@ enum DashboardPage {
               [item.identifier, item.title, name, name.startsWith(item.status) ? null : item.status, item.detail].filter(Boolean).join(", "),
               () => [el("div", "small meta", `${pipeline.name} · ${name}`), el("ul", "", card(item))],
               () => {
+                showStages(pipeline);
                 if (index < LIMIT) return;
                 expanded.add(JSON.stringify([pipeline.name, key]));
                 render();
@@ -317,15 +333,21 @@ enum DashboardPage {
         }
         function isIdle(pipeline) { return !pipeline.cards.length && !pipeline.planningSince && !pipeline.pollError; }
         function pipelineNode(pipeline) {
-          const heading = el("div", "heading", el("h2", "", pipeline.name), headingAutomations(pipeline),
+          const open = !collapsed.has(pipeline.name);
+          const toggle = el("button", "toggle", icon("toggle"), pipeline.name);
+          toggle.dataset.key = JSON.stringify([pipeline.name, "toggle"]);
+          toggle.setAttribute("aria-expanded", String(open));
+          toggle.onclick = () => setCollapsed(pipeline, open);
+          const heading = el("div", "heading", el("h2", "", toggle), headingAutomations(pipeline),
             pipeline.planningSince ? el("span", "", time(pipeline.planningSince, "Planning job running for ", "")) : null,
             pipeline.lastPollAt ? el("span", "meta", time(pipeline.lastPollAt, "Last polled ", " ago"))
               : el("span", "meta", "Not polled yet"));
           heading.dataset.key = headingKey(pipeline); heading.tabIndex = -1;
+          const stages = open ? el("div", "stages", ...STAGES.flatMap(([key], index) => index
+            ? [gate(pipeline, key), stage(pipeline, key)] : [stage(pipeline, key)])) : null;
+          if (stages) stages.dataset.name = pipeline.name;
           return el("section", pipeline.cards.length ? "pipeline" : "pipeline idle", heading,
-            pipeline.pollError ? el("p", "notice error", `The last poll failed: ${pipeline.pollError}`) : null,
-            el("div", "stages", ...STAGES.flatMap(([key], index) => index
-              ? [gate(pipeline, key), stage(pipeline, key)] : [stage(pipeline, key)])));
+            pipeline.pollError ? el("p", "notice error", `The last poll failed: ${pipeline.pollError}`) : null, stages);
         }
         function render() {
           const data = latest, pointedAt = tipKey;
@@ -348,11 +370,7 @@ enum DashboardPage {
             ? el("ul", "agents", ...agents, ...planning) : el("p", "meta", "No agent is running."));
           const visible = data.pipelines.filter(p => !(byId("hide-idle").checked && isIdle(p)));
           byId("map").replaceChildren(...visible.map(track));
-          byId("pipelines").replaceChildren(...(visible.length ? visible.map(p => {
-            const node = pipelineNode(p);
-            node.querySelector(".stages").dataset.name = p.name;
-            return node;
-          }) : [el("p", "meta", "No workspace has work now.")]));
+          byId("pipelines").replaceChildren(...(visible.length ? visible.map(pipelineNode) : [el("p", "meta", "No workspace has work now.")]));
           // Before anything that measures the page: without its times it is
           // shorter, which can move the scroll position.
           tick();
