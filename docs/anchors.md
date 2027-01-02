@@ -129,5 +129,6 @@ Rules:
 | [`operations.md#dashboard`](operations.md#dashboard) | `superlinear dashboard`: the web page with a pipeline per workspace. |
 | [`operations.md#dashboard-map`](operations.md#dashboard-map) | The dashboard's map: a dot for each issue, by workspace. |
 | [`operations.md#dashboard-automation`](operations.md#dashboard-automation) | The dashboard's icons for what each workspace does without you. |
+| [`operations.md#dashboard-collapse`](operations.md#dashboard-collapse) | Collapsing a workspace's pipeline on the dashboard. |
 | [`operations.md#make-targets`](operations.md#make-targets) | Make targets. |
 | [`operations.md#releasing`](operations.md#releasing) | Releasing superlinear. |
