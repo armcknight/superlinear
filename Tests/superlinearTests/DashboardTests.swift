@@ -265,7 +265,7 @@ struct DashboardTests {
 
     // MARK: Server
 
-    private let server = DashboardServer(port: 7337) { Data("{}".utf8) }
+    private let server = DashboardServer(port: 7337, settings: .init(path: "/nonexistent", key: "k")) { Data("{}".utf8) }
 
     private func status(_ request: String, host: String? = "127.0.0.1:7337") async -> String {
         await server.respond(to: request + (host.map { "\r\nHost: \($0)" } ?? "")).status
@@ -290,7 +290,7 @@ struct DashboardTests {
 
     @Test("Data that cannot be read is an error, not an empty dashboard")
     func snapshotError() async {
-        let server = DashboardServer(port: 7337) { throw LinearClientError.invalidResponse }
+        let server = DashboardServer(port: 7337, settings: .init(path: "/nonexistent", key: "k")) { throw LinearClientError.invalidResponse }
         #expect(await server.respond(to: "GET /api/dashboard HTTP/1.1\r\nHost: localhost:7337").status == "500 Internal Server Error")
     }
 

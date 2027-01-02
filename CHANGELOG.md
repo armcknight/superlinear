@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The dashboard shows icons for what each workspace does without you, on the map and in the pipelines: between two stages for what moves issues to the next one, and next to the workspace's name for the rest.
 - Click a workspace's name on the dashboard to collapse its pipeline to the heading, and again to show it; the browser remembers the choice.
 - The dashboard shows the most automated workspaces first, on the map and in the pipelines.
+- The dashboard has a [settings page](docs/operations.md#dashboard-settings) that shows and edits the config, for a browser with the address that `superlinear dashboard` prints.
 - The planning job looks at the proposals that expired without an answer, and proposes again those still right; an expiry also starts a job.
 - Agents can work from the repository's GitHub issues too. With
   `"githubIssues": true` on a workspace, each poll queues the open issues you

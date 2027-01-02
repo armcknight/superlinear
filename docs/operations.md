@@ -133,7 +133,7 @@ The command reads the state file, asks Linear for the state of each issue the da
 <a id="dashboard"></a>
 ## Dashboard
 
-`superlinear dashboard` serves a web page that shows the agents that work on issues, with a pipeline for each configured workspace. The most automated workspaces come first, in the map and in the pipelines: those with the most [automation icons](#dashboard-automation). Workspaces with the same number of icons are in config order. Open <http://127.0.0.1:7337/>, or pass `--open` to open it in the browser; `--port` sets another port. The command serves the page until you stop it with Control-C. It takes no daemon lock and runs beside the daemon.
+`superlinear dashboard` serves a web page that shows the agents that work on issues, with a pipeline for each configured workspace. The most automated workspaces come first, in the map and in the pipelines: those with the most [automation icons](#dashboard-automation). Workspaces with the same number of icons are in config order. Open the address it prints, or pass `--open` to open it in the browser; <http://127.0.0.1:7337/> shows the same page, without access to the [settings](#dashboard-settings); `--port` sets another port. The command serves the page until you stop it with Control-C. It takes no daemon lock and runs beside the daemon.
 
 <a id="dashboard-map"></a>Under the header, a map shows all work at once: each workspace's name, above a line with a dot for each issue in its pipeline. Marks on the line separate the stages below, in order. A blue dot is an agent or a planning job at work, a yellow triangle needs your attention, a green dot is done, and a hollow dot waits. Point at a dot, or move to it with the Tab key, to see the issue's details; click it to go to the issue's card in the pipeline, or to the workspace's heading for a planning job.
 
@@ -171,7 +171,26 @@ A card shows the issue's title, and its branch while it is queued or an agent wo
 
 The page refreshes every five seconds from the state file, so it is as current as the daemon's last poll and a refresh asks neither Linear nor GitHub for anything. It reads each clone's version tags every 30 seconds, and every five minutes, while the page is open, it runs `git fetch` for the clone's default branch and the new tags on it, for releases made elsewhere. Titles and links to Linear are not in the state file: the command asks Linear for them once per issue, and GitHub for the titles of [GitHub issues](lifecycle.md#github-issues). For review and CI state, see [Status](#status).
 
-The server listens on `127.0.0.1` only, answers only requests addressed to `127.0.0.1` or `localhost`, and changes nothing but what that `git fetch` updates. It has no password, so any user or program on the Mac can read the page, issue titles included; it never sends the API keys. The page's data is JSON at `/api/dashboard`; its format may change.
+<a id="dashboard-settings"></a>
+### Settings
+
+"Settings" at the top of the dashboard opens a page that shows the [config](configuration.md) and edits it: the number of agents at once, and every key of each workspace. It also adds and removes workspaces. A key that the file leaves out shows its default, and stays out of the file until you change it; empty a number to go back to its default.
+
+"Save" writes the config file, and the daemon [takes the change on its own](configuration.md#config-changes). Nothing is written, and the page says why, when:
+
+- a value is not valid, such as a workspace with no name or with the name of another, a new path with no Git repository, or a poll interval under one second;
+- the file changed since the page read it, as when you also edit it by hand. "Discard changes" reads the file again.
+
+A save writes the file again in full, indented and with the keys in the order of [the documentation](configuration.md#workspace-keys). Keys superlinear does not know are kept. A file that does not load cannot be edited on the page: correct it by hand first.
+
+The page never shows an API key: it says that a workspace keeps the one it has, unless you type a new one. Be careful when you change a workspace's name: the daemon keeps its state by name, so it no longer follows the agents and pull requests of the old one.
+
+To read or save the settings, the browser needs the key in the address that `superlinear dashboard` prints, which `--open` opens too: `http://127.0.0.1:7337/#key=…`. Each start of the command makes a new key. The browser keeps it, so you need the address once per start. Without it, the dashboard works and the settings do not open.
+
+<a id="dashboard-access"></a>
+### Access
+
+The server listens on `127.0.0.1` only, and answers only requests addressed to `127.0.0.1` or `localhost`. Apart from the config, when you save the settings, it changes nothing but what the `git fetch` [above](#dashboard) updates. The dashboard has no password, so any user or program on the Mac can read it, issue titles included. The [settings](#dashboard-settings) need their key, because the config says which repositories agents work in and what they do without you. The server never sends the API keys. The dashboard's data is JSON at `/api/dashboard`; its format may change.
 
 <a id="make-targets"></a>
 ## Make targets
