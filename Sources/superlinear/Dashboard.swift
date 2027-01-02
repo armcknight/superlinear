@@ -62,6 +62,7 @@ struct Dashboard: Codable, Sendable, Equatable {
     var maxConcurrentAgents: Int
     /// The active pauses, one line each.
     var notices: [String]
+    /// The most automated workspaces first.
     var pipelines: [Pipeline]
 
     /// An issue's title and address, from Linear or GitHub: the state file
@@ -80,7 +81,7 @@ struct Dashboard: Codable, Sendable, Equatable {
         Dashboard(
             generatedAt: now, daemon: daemon, maxConcurrentAgents: maxConcurrentAgents,
             notices: StatusCommand.pauseLines(state: state, workspaces: workspaces, now: now),
-            pipelines: workspaces.map { name in
+            pipelines: mostAutomatedFirst(workspaces, automations: automations).map { name in
                 let workspace = state.workspaces[name] ?? WorkspaceState()
                 let planning = workspace.planningRun.flatMap { isRunning($0.pid, $0.processStartedAt) ? $0.startedAt : nil }
                 return Pipeline(
@@ -90,6 +91,16 @@ struct Dashboard: Codable, Sendable, Equatable {
                 )
             }
         )
+    }
+
+    /// The workspaces by how many automations each has on, which is how many
+    /// icons the page shows for it. Those with as many keep their order.
+    private static func mostAutomatedFirst(_ workspaces: [String], automations: [String: [DashboardAutomation]]) -> [String] {
+        // The standard library does not promise that its sort is stable.
+        workspaces.enumerated().sorted { a, b in
+            let (countA, countB) = (automations[a.element]?.count ?? 0, automations[b.element]?.count ?? 0)
+            return countA == countB ? a.offset < b.offset : countA > countB
+        }.map(\.element)
     }
 
     /// The workspace's cards, by stage. Each issue has one card, in the
@@ -275,7 +286,8 @@ enum DashboardCommand {
             releases: await releases.current(config.workspaces),
             now: Date()
         )
-        for (workspace, pipeline) in zip(config.workspaces, dashboard.pipelines) where !pipeline.cards.isEmpty {
+        for pipeline in dashboard.pipelines where !pipeline.cards.isEmpty {
+            guard let workspace = config.workspaces.first(where: { $0.name == pipeline.name }) else { continue }
             Task { await issues.load(pipeline.cards.map(\.identifier), workspace: workspace) }
         }
         return dashboard

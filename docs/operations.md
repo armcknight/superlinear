@@ -133,7 +133,7 @@ The command reads the state file, asks Linear for the state of each issue the da
 <a id="dashboard"></a>
 ## Dashboard
 
-`superlinear dashboard` serves a web page that shows the agents that work on issues, with a pipeline for each configured workspace, in config order. Open <http://127.0.0.1:7337/>, or pass `--open` to open it in the browser; `--port` sets another port. The command serves the page until you stop it with Control-C. It takes no daemon lock and runs beside the daemon.
+`superlinear dashboard` serves a web page that shows the agents that work on issues, with a pipeline for each configured workspace. The most automated workspaces come first, in the map and in the pipelines: those with the most [automation icons](#dashboard-automation). Workspaces with the same number of icons are in config order. Open <http://127.0.0.1:7337/>, or pass `--open` to open it in the browser; `--port` sets another port. The command serves the page until you stop it with Control-C. It takes no daemon lock and runs beside the daemon.
 
 <a id="dashboard-map"></a>Under the header, a map shows all work at once: each workspace's name, above a line with a dot for each issue in its pipeline. Marks on the line separate the stages below, in order. A blue dot is an agent or a planning job at work, a yellow triangle needs your attention, a green dot is done, and a hollow dot waits. Point at a dot, or move to it with the Tab key, to see the issue's details; click it to go to the issue's card in the pipeline, or to the workspace's heading for a planning job.
 

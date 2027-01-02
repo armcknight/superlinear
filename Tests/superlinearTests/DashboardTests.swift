@@ -163,7 +163,7 @@ struct DashboardTests {
         #expect(fetched.sorted() == ["/a", "/a", "/b", "/b"])
     }
 
-    @Test("Every configured workspace has a pipeline, in config order, and the planning job shows only while it runs")
+    @Test("Every configured workspace has a pipeline, in config order when none is more automated, and the planning job shows only while it runs")
     func pipelines() throws {
         var state = State()
         for (name, pid) in [("a", Int32(1)), ("b", 2)] {
@@ -239,8 +239,23 @@ struct DashboardTests {
         let dashboard = Dashboard.build(
             state: State(), workspaces: ["a", "b"], maxConcurrentAgents: 3, daemon: .init(running: false),
             automations: ["b": on], releases: ["b": DashboardRelease(version: "1.0.0", date: now)], now: now)
-        #expect(dashboard.pipelines.map(\.automations) == [[], on])
-        #expect(dashboard.pipelines.map(\.release) == [nil, "1.0.0"])
+        #expect(dashboard.pipelines.first { $0.name == "a" }?.automations == [])
+        #expect(dashboard.pipelines.first { $0.name == "b" }?.automations == on)
+        #expect(dashboard.pipelines.map(\.name) == ["b", "a"])
+        #expect(dashboard.pipelines.map(\.release) == ["1.0.0", nil])
+    }
+
+    @Test("The most automated workspaces come first, and those with as many automations stay in config order")
+    func pipelineOrder() throws {
+        let some = try automations(#","selection":"ready","planning":{"enabled":true}"#)
+        let most = try automations(#"""
+            ,"planning":{"enabled":true},
+            "autonomy":{"createIssue":"auto","promoteIssue":"auto","mergePullRequest":"auto"}
+            """#)
+        let dashboard = Dashboard.build(
+            state: State(), workspaces: ["none", "some1", "most1", "some2", "most2"], maxConcurrentAgents: 3,
+            daemon: .init(running: false), automations: ["some1": some, "some2": some, "most1": most, "most2": most], now: now)
+        #expect(dashboard.pipelines.map(\.name) == ["most1", "most2", "some1", "some2", "none"])
     }
 
     @Test("The page has an icon for each automation", arguments: DashboardAutomation.Kind.allCases)
