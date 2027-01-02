@@ -39,10 +39,15 @@ enum DashboardPage {
         .notice.error { border-left-color: var(--critical); }
         .pipeline { margin: 24px 0; }
         .pipeline > .heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; margin-bottom: 8px; }
-        .stages { display: grid; grid-template-columns: repeat(5, minmax(200px, 1fr)); gap: 8px; overflow-x: auto;
+        .stages { display: grid; grid-template-columns: repeat(4, minmax(200px, 1fr) 24px) minmax(200px, 1fr); overflow-x: auto;
           align-items: start; }
         .stage { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px; min-width: 0; }
         .stage.busy { border-top: 3px solid var(--active); padding-top: 8px; }
+        /* Between two stages: what moves issues to the next one without the owner. */
+        .gate { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 20px; margin: 9px 2px 0; padding: 3px 0;
+          border-radius: 4px; color: var(--ink-2); }
+        .gate:hover, .gate:focus-visible { color: var(--ink); }
+        .gate:focus-visible { outline-offset: -2px; }
         .agents { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; margin-top: 8px; }
         .agents .card, .agents .card:last-child { background: var(--surface); border: 1px solid var(--line); border-top: 3px solid var(--active);
           border-radius: 8px; padding: 8px 10px; }
@@ -77,6 +82,8 @@ enum DashboardPage {
         .track > * { height: 20px; background: linear-gradient(var(--line), var(--line)) center / 100% 2px no-repeat; }
         .track .gap { width: 12px; }
         .track .gap::before { content: ""; display: block; width: 2px; height: 8px; margin: 6px auto; background: var(--line); }
+        #map .track .automations { gap: 0; padding: 0 4px; align-items: center; border-radius: 4px; }
+        .track .automations .icon { width: 18px; height: 16px; padding: 1px 2px; background: var(--plane); }
         .dot { width: 18px; margin: 0; padding: 0; border: 0; border-radius: 4px; display: grid; place-items: center; }
         .dot::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--plane);
           border: 2px solid var(--ink-2); }
@@ -192,12 +199,8 @@ enum DashboardPage {
           return node;
         }
         function hideTip() { tipKey = null; byId("tip").hidden = true; }
-        function dot(key, tone, label, details, go) {
-          return mapButton(el("button", `dot ${tone}`), `dot ${key}`, key, label, details, go);
-        }
-        // Makes `node` a button of the map, which goes to the part of the page
-        // with the key `target`. `details` makes what shows while it is pointed at.
-        function mapButton(node, key, target, label, details, go) {
+        // Shows what `details` makes while `node` is pointed at or focused.
+        function withTip(node, key, label, details) {
           node.dataset.key = key;
           node.setAttribute("aria-label", label);
           node.showTip = () => {
@@ -212,6 +215,15 @@ enum DashboardPage {
           };
           node.onpointerenter = node.onfocus = node.showTip;
           node.onpointerleave = node.onblur = hideTip;
+          return node;
+        }
+        function dot(key, tone, label, details, go) {
+          return mapButton(el("button", `dot ${tone}`), `dot ${key}`, key, label, details, go);
+        }
+        // Makes `node` a button of the map, which goes to the part of the page
+        // with the key `target`.
+        function mapButton(node, key, target, label, details, go) {
+          withTip(node, key, label, details);
           node.onclick = () => {
             go();
             const part = byKey(target);
@@ -221,19 +233,42 @@ enum DashboardPage {
           };
           return node;
         }
-        // What the workspace does on its own, as icons alone.
-        function mapAutomations(pipeline) {
-          const items = pipeline.automations;
+        // What the workspace does on its own to move issues to the stage with
+        // the key `stage`, or outside the pipeline when that is undefined.
+        const automations = (pipeline, stage) => pipeline.automations.filter(item => item.stage === stage);
+        const gateKey = (pipeline, stage) => JSON.stringify([pipeline.name, "gate", stage]);
+        const icons = items => items.map(item => icon(item.kind));
+        function automationDetails(title, items) {
+          return [el("div", "small meta", title), el("ul", "automations", ...items.map(item =>
+            el("li", "", icon(item.kind), el("span", "", item.label), el("div", "small", item.detail))))];
+        }
+        // The stages on both sides of a gate, such as "Waiting → Queued".
+        function gateName(stage, arrow) {
+          const index = STAGES.findIndex(([key]) => key === stage);
+          return `${STAGES[index - 1][1]} ${arrow} ${STAGES[index][1]}`;
+        }
+        function mapAutomations(pipeline, stage) {
+          const items = automations(pipeline, stage);
           if (!items.length) return null;
-          return mapButton(el("button", "automations", ...items.map(item => icon(item.kind))),
-            `automations ${headingKey(pipeline)}`, headingKey(pipeline),
-            `${pipeline.name} automation: ${items.map(item => item.label).join(", ")}`,
-            () => [el("div", "small meta", `${pipeline.name} · Automation`), el("ul", "automations", ...items.map(item =>
-              el("li", "", icon(item.kind), el("span", "", item.label), el("div", "small", item.detail))))], () => {});
+          const target = stage ? gateKey(pipeline, stage) : headingKey(pipeline);
+          return mapButton(el("button", "automations", ...icons(items)), `automations ${target}`, target,
+            `${pipeline.name} automation${stage ? `, ${gateName(stage, "to")}` : ""}: ${items.map(item => item.label).join(", ")}`,
+            () => automationDetails(`${pipeline.name} · ${stage ? gateName(stage, "→") : "Automation"}`, items), () => {});
+        }
+        // Between two stages of a pipeline. Empty when nothing there is automatic.
+        function gate(pipeline, stage) {
+          const items = automations(pipeline, stage);
+          if (!items.length) return el("div");
+          const node = withTip(el("div", "gate", ...icons(items)), gateKey(pipeline, stage),
+            `Automation, ${gateName(stage, "to")}: ${items.map(item => `${item.label}: ${item.detail}`).join("; ")}`,
+            () => automationDetails(gateName(stage, "→"), items));
+          node.tabIndex = 0; node.setAttribute("role", "img");
+          return node;
         }
         function headingAutomations(pipeline) {
-          if (!pipeline.automations.length) return null;
-          const list = el("ul", "automations", ...pipeline.automations.map(item => {
+          const items = automations(pipeline);
+          if (!items.length) return null;
+          const list = el("ul", "automations", ...items.map(item => {
             const node = el("li", "", icon(item.kind), item.label);
             node.title = item.detail;
             return node;
@@ -258,7 +293,8 @@ enum DashboardPage {
             return dots;
           });
           return el("section", "", el("div", "name", el("h2", "", pipeline.name), mapAutomations(pipeline)),
-            el("div", "track", ...parts.flatMap((dots, index) => index ? [el("span", "gap"), ...dots] : dots)));
+            el("div", "track", ...parts.flatMap((dots, index) => index
+              ? [el("span", "gap"), mapAutomations(pipeline, STAGES[index][0]), ...dots].filter(Boolean) : dots)));
         }
         function stage(pipeline, key, name) {
           const cards = pipeline.cards.filter(item => item.stage === key);
@@ -285,7 +321,8 @@ enum DashboardPage {
           heading.dataset.key = headingKey(pipeline); heading.tabIndex = -1;
           return el("section", pipeline.cards.length ? "pipeline" : "pipeline idle", heading,
             pipeline.pollError ? el("p", "notice error", `The last poll failed: ${pipeline.pollError}`) : null,
-            el("div", "stages", ...STAGES.map(([key, name]) => stage(pipeline, key, name))));
+            el("div", "stages", ...STAGES.flatMap(([key, name], index) => index
+              ? [gate(pipeline, key), stage(pipeline, key, name)] : [stage(pipeline, key, name)])));
         }
         function render() {
           const data = latest, pointedAt = tipKey;

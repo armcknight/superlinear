@@ -137,19 +137,19 @@ The command reads the state file, asks Linear for the state of each issue the da
 
 <a id="dashboard-map"></a>Under the header, a map shows all work at once: each workspace's name, above a line with a dot for each issue in its pipeline. Marks on the line separate the stages below, in order. A blue dot is an agent or a planning job at work, a yellow triangle needs your attention, a green dot is done, and a hollow dot waits. Point at a dot, or move to it with the Tab key, to see the issue's details; click it to go to the issue's card in the pipeline, or to the workspace's heading for a planning job.
 
-<a id="dashboard-automation"></a>Icons show what each workspace does without you, from its [config](configuration.md#workspace-keys). On the map they are next to the workspace's name: point at them, or move to them with the Tab key, to see what each means, and click them to go to the workspace's heading, where each icon has its name. An automation that is off has no icon:
+<a id="dashboard-automation"></a>Icons show what each workspace does without you, from its [config](configuration.md#workspace-keys). An icon for something that moves issues to the next stage is between the two stages, both on the map's line and in the pipeline. The others are next to the workspace's name, and have their names in the pipeline's heading. Point at the icons, or move to them with the Tab key, to see what each means; click them on the map to go to the same icons in the pipeline. An automation that is off has no icon, so where there is no Auto-merge icon before the Done stage, the merge waits for you. No setting affects the steps from Queued to Agent running and on to Awaiting merge, so they have no icons:
 
-| Icon | Name | Shown when |
-| --- | --- | --- |
-| Star | New issues | [`selection`](configuration.md#selection) is `"new"`. |
-| Play | Ready issues | `selection` is `"ready"`; the details give the [`readyStates`](configuration.md#ready-states). |
-| Circle with a dot | GitHub issues | [`githubIssues`](configuration.md#github-issues) is on. |
-| Layers | Stacks | [`stacking`](configuration.md#stacking) is on and [`maxStackDepth`](configuration.md#max-stack-depth) is more than `1`. |
-| Merging branches | Auto-merge | [`mergePullRequest`](configuration.md#merge-pull-request) is `"auto"`. |
-| Calendar | Planning | The [planning job](planning.md#daily-planning) is on. |
-| Plus in a square | Creates issues | [`createIssue`](configuration.md#auto-created-issues) is `"auto"`. |
-| Up arrow | Promotes issues | `promoteIssue` is `"auto"`. |
-| Pencil | Other changes | `editIssue`, `closeIssue`, `changeSpec` or `postProjectUpdate` is `"auto"`; the details say which. |
+| Icon | Name | Place | Shown when |
+| --- | --- | --- | --- |
+| Star | New issues | Before Queued | [`selection`](configuration.md#selection) is `"new"`. |
+| Play | Ready issues | Before Queued | `selection` is `"ready"`; the details give the [`readyStates`](configuration.md#ready-states). |
+| Circle with a dot | GitHub issues | Before Queued | [`githubIssues`](configuration.md#github-issues) is on. |
+| Layers | Stacks | Before Queued | [`stacking`](configuration.md#stacking) is on and [`maxStackDepth`](configuration.md#max-stack-depth) is more than `1`. |
+| Up arrow | Promotes issues | Before Queued | `promoteIssue` is `"auto"`. |
+| Merging branches | Auto-merge | Before Done | [`mergePullRequest`](configuration.md#merge-pull-request) is `"auto"`. |
+| Calendar | Planning | Workspace's name | The [planning job](planning.md#daily-planning) is on. |
+| Plus in a square | Creates issues | Workspace's name | [`createIssue`](configuration.md#auto-created-issues) is `"auto"`. |
+| Pencil | Other changes | Workspace's name | `editIssue`, `closeIssue`, `changeSpec` or `postProjectUpdate` is `"auto"`; the details say which. |
 
 `addRelation` has no icon: it is `"auto"` by default and starts no work.
 
