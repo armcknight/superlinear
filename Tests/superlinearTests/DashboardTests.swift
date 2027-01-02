@@ -139,6 +139,21 @@ struct DashboardTests {
         #expect(all.last?.detail == "Applied with no review: issue edits, spec changes")
     }
 
+    @Test("An automation that moves issues names the stage it leads to, and the page's data leaves out the rest's")
+    func automationStages() throws {
+        let all = try automations(#"""
+            ,"githubIssues":true,"planning":{"enabled":true},
+            "autonomy":{"createIssue":"auto","promoteIssue":"auto","mergePullRequest":"auto","editIssue":"auto"}
+            """#)
+        func kinds(_ stage: Dashboard.Stage?) -> [DashboardAutomation.Kind] { all.filter { $0.stage == stage }.map(\.kind) }
+        #expect(kinds(.queued) == [.newIssues, .githubIssues, .stacking, .promoteIssues])
+        #expect(kinds(.done) == [.autoMerge])
+        #expect(kinds(nil) == [.planning, .createIssues, .otherChanges])
+        // The page takes an absent stage, not null, as outside the pipeline.
+        let planning = try #require(all.first { $0.kind == .planning })
+        #expect(!String(decoding: try JSONEncoder().encode(planning), as: UTF8.self).contains("stage"))
+    }
+
     @Test("A pipeline has its own workspace's automations")
     func pipelineAutomations() throws {
         let on = try automations()

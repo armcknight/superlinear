@@ -6,9 +6,21 @@ struct DashboardAutomation: Codable, Sendable, Equatable {
     enum Kind: String, Codable, Sendable, CaseIterable {
         case newIssues, readyIssues, githubIssues, stacking, autoMerge
         case planning, createIssues, promoteIssues, otherChanges
+
+        /// The stage that issues enter without the owner because of the
+        /// automation, or nil for one that moves no issue through the
+        /// pipeline. The dashboard shows the icon before that stage.
+        var stage: Dashboard.Stage? {
+            switch self {
+            case .newIssues, .readyIssues, .githubIssues, .stacking, .promoteIssues: .queued
+            case .autoMerge: .done
+            case .planning, .createIssues, .otherChanges: nil
+            }
+        }
     }
 
     var kind: Kind
+    var stage: Dashboard.Stage?
     var label: String
     var detail: String
 
@@ -16,7 +28,9 @@ struct DashboardAutomation: Codable, Sendable, Equatable {
     /// among them: it is on by default and starts no work.
     static func list(for workspace: WorkspaceConfig) -> [DashboardAutomation] {
         Kind.allCases.compactMap { kind in
-            text(kind, workspace).map { DashboardAutomation(kind: kind, label: $0.label, detail: $0.detail) }
+            text(kind, workspace).map {
+                DashboardAutomation(kind: kind, stage: kind.stage, label: $0.label, detail: $0.detail)
+            }
         }
     }
 
